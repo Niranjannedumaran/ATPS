@@ -132,7 +132,7 @@ html.dark {
 /* A4 Print Engine */
 @page {
   size: A4 portrait;
-  margin: 6mm;
+  margin: 5mm;
 }
 
 @media print {
@@ -165,7 +165,10 @@ html.dark {
     background: #ffffff !important;
     color: #111827 !important;
     overflow: visible !important;
-    page-break-after: auto;
+    zoom: 0.86;
+    break-inside: avoid;
+    page-break-inside: avoid;
+    page-break-after: avoid;
   }
 
   .print-break-avoid {

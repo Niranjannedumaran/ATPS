@@ -107,8 +107,8 @@ export const PrintOverlays: React.FC = () => {
     if (!invoice) return;
     const tok = activeQrToken ?? regenerateInvoiceQrToken(invoice.id);
     if (!tok) return;
-    setPrintInvoiceId(null);
-    window.location.hash = `#/portal/${encodeURIComponent(tok.token)}`;
+    const url = buildDigitalInvoiceQrUrl(tok.token, qrBaseOrigin);
+    window.open(url, '_blank', 'noopener,noreferrer');
   };
 
   const handleShareBillLink = async () => {

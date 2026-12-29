@@ -1,34 +1,29 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import {
-  ShieldCheck,
-  Lock,
-  Printer,
-  Share2,
-  FileText,
-  ReceiptIndianRupee,
-  ArrowLeft,
-  AlertCircle,
-  CheckCircle2,
-  UserCheck,
-} from 'lucide-react';
+import React, { useEffect, useMemo } from 'react';
+import { Printer, Share2, AlertCircle, Diamond } from 'lucide-react';
 import { useCrm } from '@/context/CrmContext';
-import { isTokenValid, maskPhoneNumber } from '@/lib/domain/qr';
+import { isTokenValid } from '@/lib/domain/qr';
 import { formatINR } from '@/lib/domain/money';
 import { amountToIndianWords } from '@/lib/domain/numberToWords';
 import { formatDateIN } from '@/lib/utils';
 import { BisHallmarkLogo } from '@/components/print/BisHallmarkLogo';
-import { Button, Card, CardBody, Input } from '@/components/ui/Primitives';
+import { Button } from '@/components/ui/Primitives';
 
 interface CustomerPortalPageProps {
   token: string;
   onExit: () => void;
 }
 
-export const CustomerPortalPage: React.FC<CustomerPortalPageProps> = ({ token, onExit }) => {
-  const { db, loading, updateCustomer, logQrAccess } = useCrm();
+function cleanAdminName(name?: string): string {
+  if (!name) return '';
+  return name.replace(/^Admin\s*0?\d+\s*[—\-:]\s*/i, '').trim();
+}
 
-  const step = 'verified' as const;
-  const [profileSaved, setProfileSaved] = useState(false);
+/**
+ * Standalone PDF-only Digital Bill view opened when a customer scans the QR code.
+ * Strictly isolated: NO Back/Home/Dashboard button, NO CRM navigation, NO other records.
+ */
+export const CustomerPortalPage: React.FC<CustomerPortalPageProps> = ({ token }) => {
+  const { db, loading, logQrAccess } = useCrm();
 
   const tokenRecord = useMemo(
     () => (db.qrTokens ?? []).find((t) => t.token === token),
@@ -45,38 +40,8 @@ export const CustomerPortalPage: React.FC<CustomerPortalPageProps> = ({ token, o
     [db.invoices, tokenRecord]
   );
 
-  const customer = useMemo(
-    () => (tokenRecord ? db.customers.find((c) => c.id === tokenRecord.customerId) : undefined),
-    [db.customers, tokenRecord]
-  );
-
-  // Strict customer isolation: ONLY records matching tokenRecord.customerId
-  const customerInvoices = useMemo(
-    () =>
-      step === 'verified' && customer
-        ? db.invoices.filter((i) => i.customerId === customer.id && i.status === 'issued')
-        : [],
-    [db.invoices, customer, step]
-  );
-
-  const customerReceipts = useMemo(
-    () =>
-      step === 'verified' && customer
-        ? db.receipts.filter((r) => r.customerId === customer.id && r.status === 'valid')
-        : [],
-    [db.receipts, customer, step]
-  );
-
-  const [editEmail, setEditEmail] = useState(customer?.email ?? '');
-  const [editAddress, setEditAddress] = useState(customer?.address ?? '');
-
   useEffect(() => {
-    setEditEmail(customer?.email ?? '');
-    setEditAddress(customer?.address ?? '');
-  }, [customer?.id, customer?.email, customer?.address]);
-
-  useEffect(() => {
-    if (!tokenRecord) return;
+    if (loading || !tokenRecord) return;
     logQrAccess({
       token,
       invoiceNumber: tokenRecord.invoiceNumber,
@@ -87,16 +52,18 @@ export const CustomerPortalPage: React.FC<CustomerPortalPageProps> = ({ token, o
         : 'token_expired',
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token]);
+  }, [token, loading]);
 
   const handlePrint = () => {
-    logQrAccess({ token, invoiceNumber: tokenRecord?.invoiceNumber, eventType: 'pdf_downloaded' });
+    if (tokenRecord) {
+      logQrAccess({ token, invoiceNumber: tokenRecord.invoiceNumber, eventType: 'pdf_downloaded' });
+    }
     window.print();
   };
 
   const handleShare = async () => {
     const shareUrl = window.location.href;
-    const shareText = `${db.settings.shopName} — Digital Invoice ${invoice?.invoiceNumber ?? ''}: ${shareUrl}`;
+    const shareText = `${db.settings.shopName} — Invoice ${invoice?.invoiceNumber ?? ''}: ${shareUrl}`;
     if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
       try {
         await navigator.share({
@@ -121,236 +88,286 @@ export const CustomerPortalPage: React.FC<CustomerPortalPageProps> = ({ token, o
     window.open(`https://wa.me/?text=${encodeURIComponent(shareText)}`, '_blank', 'noopener,noreferrer');
   };
 
-  const handleSaveProfile = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!customer) return;
-    updateCustomer(customer.id, {
-      email: editEmail.trim() || undefined,
-      address: editAddress.trim() || undefined,
-    });
-    setProfileSaved(true);
-    window.setTimeout(() => setProfileSaved(false), 3000);
-  };
-
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-canvas text-ink-secondary text-sm">
-        Loading your digital bill from {db.settings.shopName}...
+      <div className="min-h-screen flex items-center justify-center bg-slate-100 text-slate-600 text-sm">
+        Loading invoice PDF...
       </div>
     );
   }
 
-  return (
-    <div className="min-h-screen bg-canvas text-ink">
-      {/* Compact mobile-first header (hidden on print) */}
-      <header className="no-print sticky top-0 z-20 bg-surface border-b border-line px-4 py-3 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <BisHallmarkLogo className="w-9 h-8" showLabel={false} />
-          <div className="min-w-0">
-            <div className="text-sm font-bold text-ink truncate">{db.settings.shopName}</div>
-            <div className="text-[10px] text-ink-muted">Digital Bill Portal (Secure Access)</div>
+  if (!tokenCheck.valid || !invoice) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-100 p-4">
+        <div className="bg-white border border-slate-200 rounded-xl shadow-sm p-8 max-w-md w-full text-center space-y-3">
+          <div className="w-12 h-12 rounded-full bg-rose-50 text-rose-600 mx-auto flex items-center justify-center">
+            <AlertCircle className="w-6 h-6" />
           </div>
+          <h1 className="text-base font-bold text-slate-900">
+            {tokenCheck.reason === 'revoked'
+              ? 'This Bill Link Has Been Disabled'
+              : tokenCheck.reason === 'expired'
+              ? 'This Bill Link Has Expired'
+              : 'Invoice Not Found'}
+          </h1>
+          <p className="text-xs text-slate-600 leading-relaxed">
+            Please contact <strong>{db.settings.shopName}</strong> ({db.settings.phone}) for an updated copy of your bill.
+          </p>
         </div>
-        <Button variant="ghost" size="sm" onClick={onExit}>
-          <ArrowLeft className="w-3.5 h-3.5" /> Back
-        </Button>
-      </header>
+      </div>
+    );
+  }
 
-      <main className="max-w-3xl mx-auto p-4 sm:p-6 space-y-5">
-        {/* Invalid / Revoked / Expired Token State */}
-        {!tokenCheck.valid || !invoice || !customer ? (
-          <Card>
-            <CardBody className="py-12 text-center space-y-3">
-              <div className="w-12 h-12 rounded-full bg-danger-soft text-danger mx-auto flex items-center justify-center">
-                <AlertCircle className="w-6 h-6" />
-              </div>
-              <h1 className="text-lg font-semibold text-ink">
-                {tokenCheck.reason === 'revoked'
-                  ? 'This QR Link Has Been Revoked'
-                  : tokenCheck.reason === 'expired'
-                  ? 'This QR Link Has Expired'
-                  : 'Invalid or Unknown Digital Bill Link'}
+  const totalDiscount = (invoice.invoiceDiscount || 0) + (invoice.totalItemDiscounts || 0);
+  const managingAdmin = cleanAdminName(invoice.responsibleAdminName || invoice.createdBy);
+
+  return (
+    <div className="min-h-screen bg-slate-100 text-slate-900 print:bg-white">
+      {/* Minimal PDF Action Bar ONLY — zero CRM / Dashboard navigation */}
+      <div className="no-print sticky top-0 z-20 bg-white border-b border-slate-200 px-4 py-2.5 flex items-center justify-between gap-2 shadow-xs">
+        <div className="text-xs sm:text-sm font-semibold text-slate-800 truncate">
+          {invoice.invoiceNumber} — {invoice.shopSnapshot.shopName}
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <Button variant="outline" size="sm" onClick={handleShare}>
+            <Share2 className="w-3.5 h-3.5" /> Share
+          </Button>
+          <Button variant="gold" size="sm" onClick={handlePrint}>
+            <Printer className="w-3.5 h-3.5" /> Save / Print PDF
+          </Button>
+        </div>
+      </div>
+
+      {/* Standalone Printable A4 GST Invoice PDF Sheet */}
+      <div className="p-3 sm:p-6 print:p-0 flex justify-center">
+        <div className="print-sheet w-full max-w-[210mm] bg-white text-slate-900 border-[1.5px] border-slate-800 shadow-lg font-sans text-[11px] leading-snug">
+          {/* Micro top bar */}
+          <div className="grid grid-cols-3 items-center px-5 py-1.5 border-b border-slate-300 text-[10px]">
+            <div className="font-semibold text-slate-700">
+              GSTIN: <span className="text-slate-900">{invoice.shopSnapshot.gstin || '—'}</span>
+            </div>
+            <div className="text-center font-bold tracking-[0.14em] uppercase text-slate-900">
+              GST TAX INVOICE {invoice.status === 'cancelled' ? '• CANCELLED' : ''}
+            </div>
+            <div className="text-right text-slate-600 font-medium">Digital Copy</div>
+          </div>
+
+          {/* Showroom Header */}
+          <div className="flex items-center justify-between gap-4 px-5 py-4 border-b-[1.5px] border-slate-800">
+            <div className="w-11 h-11 rounded-full border border-slate-300 bg-slate-50 flex items-center justify-center shrink-0">
+              <Diamond className="w-5 h-5 text-[#0c3b4e]" strokeWidth={1.6} />
+            </div>
+            <div className="text-center flex-1 space-y-0.5">
+              <h1 className="text-xl sm:text-2xl font-bold tracking-wide text-[#0c3b4e] leading-tight">
+                {invoice.shopSnapshot.shopName}
               </h1>
-              <p className="text-xs text-ink-secondary max-w-md mx-auto leading-relaxed">
-                For your privacy and security, expired, revoked, or invalid links cannot display any customer or invoice details. Please contact {db.settings.shopName} ({db.settings.phone}) for a fresh digital bill QR.
-              </p>
-              <Button variant="outline" size="sm" onClick={onExit}>
-                Return to Home
-              </Button>
-            </CardBody>
-          </Card>
-        ) : (
-          /* Direct Digital Invoice & Customer View (No OTP / Mobile Check Required) */
-          <div className="space-y-5">
-            <div className="no-print flex flex-wrap items-center justify-between gap-2 rounded-xl border border-success/30 bg-success-soft px-4 py-3 text-xs text-success">
-              <div className="flex items-center gap-2 font-medium">
-                <CheckCircle2 className="w-4 h-4 shrink-0" />
-                <span>Digital Bill Opened — {invoice.invoiceNumber} ({customer.fullName})</span>
+              <div className="text-[9px] font-bold tracking-[0.22em] uppercase text-slate-700">
+                GOLD • SILVER • DIAMOND
               </div>
-              <div className="flex gap-2">
-                <Button variant="gold" size="sm" onClick={handlePrint}>
-                  <Printer className="w-3.5 h-3.5" /> Save / Print PDF
-                </Button>
-                <Button variant="outline" size="sm" onClick={handleShare}>
-                  <Share2 className="w-3.5 h-3.5" /> Share
-                </Button>
+              <p className="text-[10px] text-slate-700">{invoice.shopSnapshot.address}</p>
+              <p className="text-[10px] text-slate-600">
+                {db.settings.tagline} · Ph: <strong className="text-slate-800">{invoice.shopSnapshot.phone}</strong>
+              </p>
+            </div>
+            <BisHallmarkLogo className="w-14 h-12" showLabel={false} />
+          </div>
+
+          {/* Billed To & Invoice Details */}
+          <div className="grid grid-cols-1 sm:grid-cols-12 border-b border-slate-400">
+            <div className="sm:col-span-7 sm:border-r border-slate-400 border-b sm:border-b-0">
+              <div className="bg-[#eef5f8] px-4 py-1 text-[10px] font-bold text-[#0c3b4e] border-b border-slate-300">
+                Details of Receiver | Billed to:
+              </div>
+              <div className="px-4 py-2 space-y-0.5 text-[10.5px]">
+                <div className="text-[12px] font-bold text-slate-900">
+                  {invoice.customerSnapshot.fullName}
+                  <span className="ml-2 text-[10px] font-normal text-slate-500">
+                    ({invoice.customerSnapshot.customerCode})
+                  </span>
+                </div>
+                {(invoice.customerSnapshot.address || invoice.customerSnapshot.city) && (
+                  <div className="text-slate-700">
+                    {[
+                      invoice.customerSnapshot.address,
+                      invoice.customerSnapshot.city,
+                      invoice.customerSnapshot.state,
+                      invoice.customerSnapshot.pincode,
+                    ]
+                      .filter(Boolean)
+                      .join(', ')}
+                  </div>
+                )}
+                <div className="text-slate-800">
+                  <strong>Contact:</strong> {invoice.customerSnapshot.phone}
+                  <span className="ml-3">
+                    <strong>State:</strong> {invoice.placeOfSupplyName} - {invoice.placeOfSupplyCode}
+                  </span>
+                </div>
               </div>
             </div>
-
-            {/* Digital Invoice Sheet */}
-            <div className="print-sheet bg-white text-slate-900 border-[1.5px] border-slate-800 rounded-sm p-5 sm:p-6 space-y-4 text-xs">
-              <div className="flex items-start justify-between gap-4 border-b border-slate-300 pb-3">
-                <div>
-                  <h2 className="text-lg font-bold text-[#0c3b4e]">{db.settings.shopName}</h2>
-                  <p className="text-[10px] text-slate-600">
-                    {db.settings.address}, {db.settings.city} - {db.settings.pincode}
-                  </p>
-                  <p className="text-[10px] text-slate-600">Ph: {db.settings.phone}</p>
-                  {db.settings.gstin && (
-                    <p className="text-[10px] font-semibold">GSTIN: {db.settings.gstin}</p>
-                  )}
-                </div>
-                <BisHallmarkLogo className="w-12 h-11" showLabel={true} />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3 text-[11px]">
-                <div>
-                  <div className="text-slate-500 text-[10px] uppercase font-semibold">Customer</div>
-                  <div className="font-bold text-slate-900">{invoice.customerSnapshot.fullName}</div>
-                  <div>ID: {invoice.customerSnapshot.customerCode}</div>
-                  <div>Ph: {invoice.customerSnapshot.phone}</div>
-                </div>
-                <div className="text-right">
-                  <div className="text-slate-500 text-[10px] uppercase font-semibold">Invoice</div>
-                  <div className="font-bold text-[#0c3b4e]">{invoice.invoiceNumber}</div>
-                  <div>Date: {formatDateIN(invoice.invoiceDate)}</div>
-                  <div>Status: <strong className="uppercase">{invoice.paymentStatus.replace('_', ' ')}</strong></div>
-                </div>
-              </div>
-
-              <table className="w-full border-collapse border border-slate-400 text-[10px]">
-                <thead>
-                  <tr className="bg-[#eef5f8]">
-                    <th className="border border-slate-300 px-2 py-1.5 text-left">Item</th>
-                    <th className="border border-slate-300 px-2 py-1.5 text-center">Purity</th>
-                    <th className="border border-slate-300 px-2 py-1.5 text-right">Net Wt</th>
-                    <th className="border border-slate-300 px-2 py-1.5 text-right">Total</th>
-                  </tr>
-                </thead>
+            <div className="sm:col-span-5 px-4 py-2 text-[10px]">
+              <table className="w-full border-separate border-spacing-y-0.5">
                 <tbody>
-                  {invoice.items.map((it) => (
-                    <tr key={it.id}>
-                      <td className="border border-slate-200 px-2 py-1.5 font-medium">{it.description}</td>
-                      <td className="border border-slate-200 px-2 py-1.5 text-center">{it.quality}</td>
-                      <td className="border border-slate-200 px-2 py-1.5 text-right tabular-nums">
-                        {it.computed.netWeight.toFixed(3)} g
-                      </td>
-                      <td className="border border-slate-200 px-2 py-1.5 text-right tabular-nums font-semibold">
-                        {formatINR(it.computed.lineTotal)}
-                      </td>
+                  <tr>
+                    <td className="font-semibold text-slate-700 w-[46%]">Invoice No</td>
+                    <td className="w-2.5 text-slate-500">:</td>
+                    <td className="font-bold text-slate-900 tabular-nums">{invoice.invoiceNumber}</td>
+                  </tr>
+                  <tr>
+                    <td className="font-semibold text-slate-700">Date</td>
+                    <td className="text-slate-500">:</td>
+                    <td className="tabular-nums text-slate-900">{formatDateIN(invoice.invoiceDate)}</td>
+                  </tr>
+                  <tr>
+                    <td className="font-semibold text-slate-700">Supply Type</td>
+                    <td className="text-slate-500">:</td>
+                    <td className="text-slate-900">
+                      {invoice.supplyType === 'intra_state' ? 'Intra-State' : 'Inter-State'}
+                    </td>
+                  </tr>
+                  {invoice.orderRef && (
+                    <tr>
+                      <td className="font-semibold text-slate-700">Order / Ref No</td>
+                      <td className="text-slate-500">:</td>
+                      <td className="text-slate-900">{invoice.orderRef}</td>
                     </tr>
-                  ))}
+                  )}
+                  {managingAdmin && (
+                    <tr>
+                      <td className="font-semibold text-slate-700">Managed By</td>
+                      <td className="text-slate-500">:</td>
+                      <td className="font-semibold text-slate-900">{managingAdmin}</td>
+                    </tr>
+                  )}
                 </tbody>
               </table>
+            </div>
+          </div>
 
-              <div className="flex flex-col sm:flex-row justify-between gap-3 pt-2 border-t border-slate-200 text-[11px]">
-                <div className="text-slate-600">
-                  <strong>Amount in Words:</strong> {amountToIndianWords(invoice.grandTotal)}
-                </div>
-                <div className="text-right space-y-0.5 tabular-nums shrink-0">
-                  <div>Taxable: {formatINR(invoice.taxableSubtotal)}</div>
-                  <div>GST (CGST+SGST / IGST): {formatINR(invoice.totalTax)}</div>
-                  <div className="text-sm font-bold text-[#0c3b4e]">
-                    Grand Total: {formatINR(invoice.grandTotal)}
-                  </div>
-                  <div className="text-emerald-700">Paid: {formatINR(invoice.paidAmount)}</div>
-                  <div className="text-rose-700 font-semibold">
-                    Balance Due: {formatINR(invoice.balanceDue)}
-                  </div>
+          {/* Item Table */}
+          <div className="px-3 sm:px-4 py-3 overflow-x-auto">
+            <table className="w-full border-collapse border border-slate-500 text-[10px]">
+              <thead>
+                <tr className="bg-[#eef5f8] text-slate-900">
+                  <th className="border border-slate-400 px-1.5 py-2 text-center w-7">#</th>
+                  <th className="border border-slate-400 px-2 py-2 text-left">Description</th>
+                  <th className="border border-slate-400 px-1.5 py-2 text-center">HSN</th>
+                  <th className="border border-slate-400 px-1.5 py-2 text-center">Purity</th>
+                  <th className="border border-slate-400 px-1.5 py-2 text-right">Grs. Wt</th>
+                  <th className="border border-slate-400 px-1.5 py-2 text-right">Net Wt</th>
+                  <th className="border border-slate-400 px-1.5 py-2 text-right">Rate/g</th>
+                  <th className="border border-slate-400 px-1.5 py-2 text-right">Taxable</th>
+                  <th className="border border-slate-400 px-1.5 py-2 text-center">GST%</th>
+                  <th className="border border-slate-400 px-2 py-2 text-right">Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                {invoice.items.map((it, i) => (
+                  <tr key={it.id} className="align-top">
+                    <td className="border border-slate-300 px-1.5 py-2 text-center tabular-nums">{i + 1}</td>
+                    <td className="border border-slate-300 px-2 py-2">
+                      <div className="font-semibold text-slate-900">{it.description}</div>
+                      <div className="text-[8.5px] text-slate-500">
+                        {it.huid ? `HUID: ${it.huid} · ` : ''}
+                        Wastage: {formatINR(it.computed.wastage, { decimals: 0 })} · Labour: {formatINR(it.computed.labour, { decimals: 0 })}
+                        {it.discount > 0 ? ` · Disc: ${formatINR(it.discount, { decimals: 0 })}` : ''}
+                      </div>
+                    </td>
+                    <td className="border border-slate-300 px-1.5 py-2 text-center">{it.hsnCode}</td>
+                    <td className="border border-slate-300 px-1.5 py-2 text-center">{it.quality}</td>
+                    <td className="border border-slate-300 px-1.5 py-2 text-right tabular-nums">{it.grossWeight.toFixed(3)}</td>
+                    <td className="border border-slate-300 px-1.5 py-2 text-right tabular-nums font-semibold">{it.computed.netWeight.toFixed(3)}</td>
+                    <td className="border border-slate-300 px-1.5 py-2 text-right tabular-nums">{it.ratePerGram.toFixed(0)}</td>
+                    <td className="border border-slate-300 px-1.5 py-2 text-right tabular-nums">{it.computed.taxableValue.toFixed(2)}</td>
+                    <td className="border border-slate-300 px-1 py-2 text-center tabular-nums">{it.gstRatePercent}%</td>
+                    <td className="border border-slate-300 px-2 py-2 text-right tabular-nums font-semibold">{it.computed.lineTotal.toFixed(2)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Amount in Words */}
+          <div className="px-4 py-1.5 text-[10.5px] border-y border-slate-300">
+            <span className="text-slate-600 font-semibold">Amount in Words: </span>
+            <span className="font-bold text-slate-900">{amountToIndianWords(invoice.grandTotal)}</span>
+          </div>
+
+          {/* Totals Box */}
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 px-4 py-3 border-b border-slate-300 items-start">
+            <div className="sm:col-span-7 text-[9.5px] text-slate-600 leading-relaxed whitespace-pre-line">
+              <div className="font-bold text-slate-900 text-[10px] mb-1">Declaration &amp; Terms:</div>
+              {db.settings.termsAndConditions}
+            </div>
+            <div className="sm:col-span-5">
+              <table className="w-full border-collapse border border-slate-400 text-[10.5px] tabular-nums">
+                <tbody>
+                  {totalDiscount > 0 && (
+                    <tr className="text-rose-700">
+                      <td className="border border-slate-300 px-3 py-1">Total Discount</td>
+                      <td className="border border-slate-300 px-3 py-1 text-right">-{totalDiscount.toFixed(2)}</td>
+                    </tr>
+                  )}
+                  <tr>
+                    <td className="border border-slate-300 px-3 py-1">Taxable Amount</td>
+                    <td className="border border-slate-300 px-3 py-1 text-right">{invoice.taxableSubtotal.toFixed(2)}</td>
+                  </tr>
+                  {invoice.supplyType === 'intra_state' ? (
+                    <>
+                      <tr>
+                        <td className="border border-slate-300 px-3 py-1">CGST</td>
+                        <td className="border border-slate-300 px-3 py-1 text-right">{invoice.cgstTotal.toFixed(2)}</td>
+                      </tr>
+                      <tr>
+                        <td className="border border-slate-300 px-3 py-1">SGST</td>
+                        <td className="border border-slate-300 px-3 py-1 text-right">{invoice.sgstTotal.toFixed(2)}</td>
+                      </tr>
+                    </>
+                  ) : (
+                    <tr>
+                      <td className="border border-slate-300 px-3 py-1">IGST</td>
+                      <td className="border border-slate-300 px-3 py-1 text-right">{invoice.igstTotal.toFixed(2)}</td>
+                    </tr>
+                  )}
+                  {invoice.roundOff !== 0 && (
+                    <tr>
+                      <td className="border border-slate-300 px-3 py-1">Round Off</td>
+                      <td className="border border-slate-300 px-3 py-1 text-right">{invoice.roundOff.toFixed(2)}</td>
+                    </tr>
+                  )}
+                  <tr className="bg-[#eef5f8] font-bold text-[12px]">
+                    <td className="border border-slate-400 px-3 py-2">Grand Total</td>
+                    <td className="border border-slate-400 px-3 py-2 text-right">{formatINR(invoice.grandTotal)}</td>
+                  </tr>
+                  <tr>
+                    <td className="border border-slate-300 px-3 py-1 text-emerald-700">Paid</td>
+                    <td className="border border-slate-300 px-3 py-1 text-right text-emerald-700 font-semibold">{formatINR(invoice.paidAmount)}</td>
+                  </tr>
+                  <tr>
+                    <td className="border border-slate-300 px-3 py-1 text-rose-700 font-semibold">Balance Due</td>
+                    <td className="border border-slate-300 px-3 py-1 text-right text-rose-700 font-bold">{formatINR(invoice.balanceDue)}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Authorised Signatory (name only) */}
+          <div className="px-5 py-6 flex justify-end">
+            <div className="min-w-[175px] text-center">
+              <div className="text-[12px] font-semibold text-[#0c3b4e] pb-1.5 min-h-[22px]">
+                {managingAdmin}
+              </div>
+              <div className="border-t border-slate-500 pt-1.5 text-[10px] text-slate-800">
+                For <strong>{invoice.shopSnapshot.shopName}</strong>
+                <div className="text-[9.5px] font-semibold text-slate-700 mt-0.5">
+                  Authorised Signatory
                 </div>
               </div>
             </div>
-
-            {/* Customer's Own Purchase History & Receipts (strictly isolated) */}
-            <div className="no-print grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <Card>
-                <CardBody className="p-4 space-y-2">
-                  <div className="text-xs font-semibold flex items-center gap-1.5">
-                    <FileText className="w-3.5 h-3.5 text-brand" /> Your Purchase History ({customerInvoices.length})
-                  </div>
-                  <div className="divide-y divide-line text-xs">
-                    {customerInvoices.map((inv) => (
-                      <div key={inv.id} className="py-2 flex justify-between">
-                        <span>
-                          <strong>{inv.invoiceNumber}</strong>
-                          <span className="text-ink-muted ml-1.5">{formatDateIN(inv.invoiceDate)}</span>
-                        </span>
-                        <span className="font-semibold tabular-nums">{formatINR(inv.grandTotal)}</span>
-                      </div>
-                    ))}
-                  </div>
-                </CardBody>
-              </Card>
-              <Card>
-                <CardBody className="p-4 space-y-2">
-                  <div className="text-xs font-semibold flex items-center gap-1.5">
-                    <ReceiptIndianRupee className="w-3.5 h-3.5 text-success" /> Your Payment Receipts ({customerReceipts.length})
-                  </div>
-                  {customerReceipts.length === 0 ? (
-                    <p className="text-xs text-ink-muted">No payment receipts recorded yet.</p>
-                  ) : (
-                    <div className="divide-y divide-line text-xs">
-                      {customerReceipts.map((r) => (
-                        <div key={r.id} className="py-2 flex justify-between">
-                          <span>
-                            <strong>{r.receiptNumber}</strong>
-                            <span className="text-ink-muted ml-1.5">{formatDateIN(r.receiptDate)}</span>
-                          </span>
-                          <span className="font-semibold text-success tabular-nums">
-                            {formatINR(r.amountReceived)}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </CardBody>
-              </Card>
-            </div>
-
-            {/* Profile Completion / Update */}
-            <Card className="no-print">
-              <CardBody className="p-4 space-y-3">
-                <div className="text-xs font-semibold flex items-center gap-1.5">
-                  <UserCheck className="w-3.5 h-3.5 text-gold" /> Complete or Update Your Contact Details
-                </div>
-                <form onSubmit={handleSaveProfile} className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <Input
-                    type="email"
-                    value={editEmail}
-                    onChange={(e) => setEditEmail(e.target.value)}
-                    placeholder="Email address (optional)"
-                    className="h-8 text-xs"
-                  />
-                  <Input
-                    value={editAddress}
-                    onChange={(e) => setEditAddress(e.target.value)}
-                    placeholder="Mailing address"
-                    className="h-8 text-xs"
-                  />
-                  <div className="sm:col-span-2 flex items-center justify-between">
-                    <span className="text-[11px] text-success">
-                      {profileSaved ? 'Profile details updated successfully.' : ''}
-                    </span>
-                    <Button variant="outline" size="sm" type="submit">
-                      Save Details
-                    </Button>
-                  </div>
-                </form>
-              </CardBody>
-            </Card>
           </div>
-        )}
-      </main>
+        </div>
+      </div>
     </div>
   );
 };

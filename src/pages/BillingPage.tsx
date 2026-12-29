@@ -1,0 +1,727 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { Plus, UserPlus, AlertTriangle, CheckCircle2, RefreshCw } from 'lucide-react';
+import { useCrm } from '@/context/CrmContext';
+import { useToast } from '@/context/ToastContext';
+import {
+  Badge,
+  Button,
+  Card,
+  CardBody,
+  CardHeader,
+  CardTitle,
+  Field,
+  Input,
+  Modal,
+  PageHeader,
+  Select,
+  Textarea,
+} from '@/components/ui/Primitives';
+import { LineItemEditor } from '@/components/billing/LineItemEditor';
+import {
+  calculateDocumentValuation,
+  type ExchangeTaxTreatment,
+  type OldGoldExchangeInput,
+  type ValuationItemInput,
+} from '@/lib/domain/valuation';
+import { checkPanThreshold, INDIAN_STATES, isIntraStateSupply } from '@/lib/domain/gst';
+import { formatINR } from '@/lib/domain/money';
+import { amountToIndianWords } from '@/lib/domain/numberToWords';
+import { createId, todayISO } from '@/lib/utils';
+import type { PaymentMethod } from '@/lib/domain/payments';
+
+function newBlankItem(defaultGst = 3): ValuationItemInput {
+  return {
+    id: createId(),
+    description: '',
+    metalType: 'gold',
+    quality: '',
+    hsnCode: '7113',
+    quantity: 1,
+    grossWeight: 0,
+    stoneWeight: 0,
+    ratePerGram: 0,
+    wastageMode: 'flat',
+    wastageInput: 0,
+    labourMode: 'flat',
+    labourInput: 0,
+    stoneCharges: 0,
+    otherCharges: 0,
+    discount: 0,
+    gstRatePercent: defaultGst,
+    taxInclusive: false,
+  };
+}
+
+export const BillingPage: React.FC = () => {
+  const {
+    db,
+    billingDraft,
+    setBillingDraft,
+    addCustomer,
+    createInvoice,
+    createReceipt,
+    setPrintInvoiceId,
+  } = useCrm();
+  const toast = useToast();
+
+  const [customerId, setCustomerId] = useState('');
+  const [invoiceDate, setInvoiceDate] = useState(todayISO());
+  const [placeOfSupplyCode, setPlaceOfSupplyCode] = useState(db.settings.stateCode || '33');
+  const [items, setItems] = useState<ValuationItemInput[]>([newBlankItem(db.settings.defaultGstRate)]);
+  const [invoiceDiscount, setInvoiceDiscount] = useState(0);
+  const [notes, setNotes] = useState('');
+  const generateOrderRef = () => {
+    const nextSeq = String(db.sequences.invoiceSeq + 1).padStart(4, '0');
+    return `ORD/${db.settings.financialYear}/${nextSeq}`;
+  };
+
+  const [sourceEstimateId, setSourceEstimateId] = useState<string | undefined>();
+  const [sourceEstimateNumber, setSourceEstimateNumber] = useState<string | undefined>();
+  const [orderRef, setOrderRef] = useState(() =>
+    `ORD/${db.settings.financialYear}/${String(db.sequences.invoiceSeq + 1).padStart(4, '0')}`
+  );
+  const [salespersonName, setSalespersonName] = useState('');
+  const [sameAsBilling, setSameAsBilling] = useState(true);
+  const [consignee, setConsignee] = useState({
+    recipientName: '',
+    phone: '',
+    address: '',
+    city: '',
+    state: db.settings.state || 'Tamil Nadu',
+    pincode: '',
+  });
+
+  // Optional Old Gold Exchange
+  const [exchange, setExchange] = useState<OldGoldExchangeInput>({
+    enabled: false,
+    description: 'Old Gold Exchange',
+    grossWeight: 0,
+    purity: '',
+    touchPercent: 90,
+    ratePerGram: 0,
+    deductionAmount: 0,
+    deductionReason: '',
+    taxTreatment: db.settings.defaultExchangeTreatment,
+  });
+
+  // Optional Immediate Receipt Collection (with MANDATORY manual Admin 01-04 selector!)
+  const [collectNow, setCollectNow] = useState(false);
+  const [paidNow, setPaidNow] = useState<number>(0);
+  const [payMethod, setPayMethod] = useState<PaymentMethod>('cash');
+  const [payRef, setPayRef] = useState('');
+  const [responsibleAdminId, setResponsibleAdminId] = useState(''); // NEVER auto-assigned!
+
+  // Quick-Add Customer Modal
+  const [quickCustOpen, setQuickCustOpen] = useState(false);
+  const [qcName, setQcName] = useState('');
+  const [qcPhone, setQcPhone] = useState('');
+  const [qcCity, setQcCity] = useState(db.settings.city || 'Tirupattur');
+  const [qcPan, setQcPan] = useState('');
+
+  useEffect(() => {
+    if (!billingDraft) return;
+    if (billingDraft.customerId) setCustomerId(billingDraft.customerId);
+    if (billingDraft.items.length > 0) setItems(billingDraft.items);
+    if (billingDraft.invoiceDiscount) setInvoiceDiscount(billingDraft.invoiceDiscount);
+    if (billingDraft.exchange) setExchange(billingDraft.exchange);
+    if (billingDraft.notes) setNotes(billingDraft.notes);
+    setSourceEstimateId(billingDraft.sourceEstimateId);
+    setSourceEstimateNumber(billingDraft.sourceEstimateNumber);
+    setBillingDraft(null);
+  }, [billingDraft, setBillingDraft]);
+
+  const selectedCustomer = db.customers.find((c) => c.id === customerId);
+  const isIntra = isIntraStateSupply(db.settings.stateCode, placeOfSupplyCode);
+
+  const valuation = useMemo(
+    () =>
+      calculateDocumentValuation({
+        items,
+        supplierStateCode: db.settings.stateCode,
+        placeOfSupplyCode,
+        invoiceDiscount,
+        exchange,
+      }),
+    [items, db.settings.stateCode, placeOfSupplyCode, invoiceDiscount, exchange]
+  );
+
+  const panCheck = checkPanThreshold(
+    valuation.grandTotal,
+    selectedCustomer?.pan,
+    db.settings.panThresholdRupees,
+    db.settings.panWarningEnabled
+  );
+
+  const handleQuickCustomer = (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = addCustomer({
+      fullName: qcName,
+      phone: qcPhone,
+      city: qcCity,
+      state: db.settings.state,
+      stateCode: db.settings.stateCode,
+      pan: qcPan.trim().toUpperCase() || undefined,
+      category: 'New',
+      ratingStatus: 'Good',
+    });
+    if (!res.ok || !res.customer) {
+      toast.error(res.error || 'Could not register customer.');
+      return;
+    }
+    setCustomerId(res.customer.id);
+    setQuickCustOpen(false);
+    setQcName('');
+    setQcPhone('');
+    setQcPan('');
+    toast.success(`Registered & selected ${res.customer.fullName}.`);
+  };
+
+  const resetForm = () => {
+    setItems([newBlankItem(db.settings.defaultGstRate)]);
+    setInvoiceDiscount(0);
+    setNotes('');
+    setSourceEstimateId(undefined);
+    setSourceEstimateNumber(undefined);
+    setOrderRef(
+      `ORD/${db.settings.financialYear}/${String(db.sequences.invoiceSeq + 2).padStart(4, '0')}`
+    );
+    setExchange({
+      enabled: false,
+      description: 'Old Gold Exchange',
+      grossWeight: 0,
+      touchPercent: 90,
+      ratePerGram: 0,
+      deductionAmount: 0,
+      taxTreatment: db.settings.defaultExchangeTreatment,
+    });
+    setCollectNow(false);
+    setPaidNow(0);
+    setPayRef('');
+    setResponsibleAdminId('');
+  };
+
+  const handleIssueInvoice = () => {
+    if (!customerId) {
+      toast.error('Please select or quick-add a customer.');
+      return;
+    }
+    if (valuation.validationErrors.length > 0) {
+      toast.error(valuation.validationErrors[0]);
+      return;
+    }
+    if (collectNow && paidNow > 0 && !responsibleAdminId) {
+      toast.error('Please manually select Responsible Admin (Admin 01–04) for the payment receipt.');
+      return;
+    }
+
+    const res = createInvoice({
+      customerId,
+      invoiceDate,
+      placeOfSupplyCode,
+      items,
+      invoiceDiscount,
+      exchange: exchange.enabled ? exchange : undefined,
+      notes,
+      sourceEstimateId,
+      sourceEstimateNumber,
+      sameAsBilling,
+      consigneeSnapshot: sameAsBilling ? undefined : consignee,
+      orderRef: orderRef.trim() || undefined,
+      salespersonName: salespersonName.trim() || undefined,
+      responsibleAdminId: responsibleAdminId || undefined,
+    });
+
+    if (!res.ok || !res.invoice) {
+      toast.error(res.error || 'Could not issue invoice.');
+      return;
+    }
+
+    const inv = res.invoice;
+    if (collectNow && paidNow > 0) {
+      const recRes = createReceipt({
+        receiptDate: invoiceDate,
+        customerId,
+        allocations: [
+          {
+            invoiceId: inv.id,
+            invoiceNumber: inv.invoiceNumber,
+            allocatedAmount: Math.min(paidNow, inv.grandTotal),
+          },
+        ],
+        amountReceived: paidNow,
+        paymentMethod: payMethod,
+        splitPayments: [{ method: payMethod === 'split' ? 'cash' : payMethod, amount: paidNow, reference: payRef }],
+        transactionRef: payRef || undefined,
+        remarks: `Initial payment against ${inv.invoiceNumber}`,
+        responsibleAdminId,
+      });
+      if (!recRes.ok) {
+        toast.error(`Invoice ${inv.invoiceNumber} saved, but receipt failed: ${recRes.error}`);
+      } else {
+        toast.success(`Issued ${inv.invoiceNumber} & Receipt ${recRes.receipt?.receiptNumber}.`);
+      }
+    } else {
+      toast.success(`Issued GST Invoice ${inv.invoiceNumber}.`);
+    }
+
+    setPrintInvoiceId(inv.id);
+    resetForm();
+  };
+
+  return (
+    <div className="space-y-4">
+      <PageHeader
+        title="Sales & GST Billing"
+        description="Manual jewellery valuation, rate snapshotting, old gold exchange, GST calculation, and live invoice summary."
+        actions={
+          <Button variant="outline" size="sm" onClick={resetForm}>
+            <RefreshCw className="w-3.5 h-3.5" /> Reset Form
+          </Button>
+        }
+      />
+
+      {sourceEstimateNumber && (
+        <div className="rounded-lg border border-gold/30 bg-gold-soft px-4 py-2 text-xs text-ink">
+          Loaded from Estimate <strong>{sourceEstimateNumber}</strong>. Exact rates &amp; valuations preserved.
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+        {/* LEFT: Entry Form */}
+        <div className="xl:col-span-8 space-y-4">
+          <Card>
+            <CardHeader>
+              <CardTitle>Customer &amp; Supply Details</CardTitle>
+              <Button variant="outline" size="sm" onClick={() => setQuickCustOpen(true)}>
+                <UserPlus className="w-3.5 h-3.5" /> Quick-Add Customer
+              </Button>
+            </CardHeader>
+            <CardBody className="space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <Field label="Customer" required className="sm:col-span-1">
+                  <Select value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
+                    <option value="">Select customer...</option>
+                    {db.customers
+                      .filter((c) => !c.archived)
+                      .map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.customerCode} — {c.fullName} ({c.phone})
+                        </option>
+                      ))}
+                  </Select>
+                </Field>
+                <Field label="Invoice Date">
+                  <Input type="date" value={invoiceDate} onChange={(e) => setInvoiceDate(e.target.value)} />
+                </Field>
+                <Field label="Place of Supply">
+                  <Select value={placeOfSupplyCode} onChange={(e) => setPlaceOfSupplyCode(e.target.value)}>
+                    {INDIAN_STATES.map((s) => (
+                      <option key={s.code} value={s.code}>
+                        {s.code} — {s.name}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-line items-end">
+                <Field label="Order / Ref No (Auto-Generated)">
+                  <div className="flex gap-1.5">
+                    <Input
+                      value={orderRef}
+                      onChange={(e) => setOrderRef(e.target.value)}
+                      placeholder="ORD/26-27/0001"
+                      className="h-8 text-xs font-medium tabular-nums flex-1"
+                    />
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setOrderRef(generateOrderRef())}
+                      title="Generate Order / Ref Number"
+                    >
+                      Auto
+                    </Button>
+                  </div>
+                </Field>
+                <Field label="Salesperson (Optional)">
+                  <Input
+                    value={salespersonName}
+                    onChange={(e) => setSalespersonName(e.target.value)}
+                    placeholder="e.g., Rishi / Father"
+                    className="h-8 text-xs"
+                  />
+                </Field>
+                <label className="flex items-center gap-2 text-xs text-ink-secondary h-8 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={sameAsBilling}
+                    onChange={(e) => setSameAsBilling(e.target.checked)}
+                  />
+                  <span>Consignee same as billing address</span>
+                </label>
+              </div>
+              {!sameAsBilling && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-line bg-subtle/40 -mx-6 px-6 pb-2">
+                  <Field label="Consignee Name">
+                    <Input
+                      value={consignee.recipientName}
+                      onChange={(e) => setConsignee((c) => ({ ...c, recipientName: e.target.value }))}
+                      className="h-8 text-xs"
+                    />
+                  </Field>
+                  <Field label="Delivery Phone">
+                    <Input
+                      value={consignee.phone}
+                      onChange={(e) => setConsignee((c) => ({ ...c, phone: e.target.value }))}
+                      className="h-8 text-xs"
+                    />
+                  </Field>
+                  <Field label="Delivery City / PIN">
+                    <Input
+                      value={consignee.city}
+                      onChange={(e) => setConsignee((c) => ({ ...c, city: e.target.value }))}
+                      placeholder="City"
+                      className="h-8 text-xs"
+                    />
+                  </Field>
+                  <Field label="Delivery Address" className="sm:col-span-3">
+                    <Input
+                      value={consignee.address}
+                      onChange={(e) => setConsignee((c) => ({ ...c, address: e.target.value }))}
+                      className="h-8 text-xs"
+                    />
+                  </Field>
+                </div>
+              )}
+            </CardBody>
+          </Card>
+
+          {/* Line Items */}
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-ink">Jewellery Line Items ({items.length})</h3>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setItems((prev) => [...prev, newBlankItem(db.settings.defaultGstRate)])}
+              >
+                <Plus className="w-3.5 h-3.5" /> Add Item
+              </Button>
+            </div>
+            {items.map((it, idx) => (
+              <LineItemEditor
+                key={it.id}
+                item={it}
+                index={idx}
+                totalCount={items.length}
+                isIntraState={isIntra}
+                products={db.products}
+                metalRates={db.metalRates}
+                onChange={(u) => setItems((prev) => prev.map((x, i) => (i === idx ? u : x)))}
+                onRemove={() =>
+                  setItems((prev) => (prev.length > 1 ? prev.filter((_, i) => i !== idx) : prev))
+                }
+                onDuplicate={() => setItems((prev) => [...prev, { ...it, id: createId() }])}
+                onMoveUp={() => {
+                  if (idx === 0) return;
+                  setItems((prev) => {
+                    const copy = [...prev];
+                    [copy[idx - 1], copy[idx]] = [copy[idx], copy[idx - 1]];
+                    return copy;
+                  });
+                }}
+                onMoveDown={() => {
+                  if (idx === items.length - 1) return;
+                  setItems((prev) => {
+                    const copy = [...prev];
+                    [copy[idx], copy[idx + 1]] = [copy[idx + 1], copy[idx]];
+                    return copy;
+                  });
+                }}
+              />
+            ))}
+          </div>
+
+          {/* Old Gold Exchange */}
+          <Card>
+            <CardHeader>
+              <label className="flex items-center gap-2 text-sm font-semibold text-ink cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={exchange.enabled}
+                  onChange={(e) => setExchange((ex) => ({ ...ex, enabled: e.target.checked }))}
+                />
+                Old Gold Exchange (Optional)
+              </label>
+              {exchange.enabled && (
+                <Badge tone="gold">
+                  Assessed: {formatINR(valuation.exchangeAssessedValue)}
+                </Badge>
+              )}
+            </CardHeader>
+            {exchange.enabled && (
+              <CardBody className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                <Field label="Old Wt (g)">
+                  <Input
+                    type="number"
+                    step="0.001"
+                    min="0"
+                    value={exchange.grossWeight || ''}
+                    onChange={(e) => setExchange((ex) => ({ ...ex, grossWeight: Number(e.target.value) }))}
+                  />
+                </Field>
+                <Field label="Touch %">
+                  <Input
+                    type="number"
+                    step="0.1"
+                    min="0"
+                    max="100"
+                    value={exchange.touchPercent}
+                    onChange={(e) => setExchange((ex) => ({ ...ex, touchPercent: Number(e.target.value) }))}
+                  />
+                </Field>
+                <Field label="Rate / g (₹)">
+                  <Input
+                    type="number"
+                    min="0"
+                    value={exchange.ratePerGram || ''}
+                    onChange={(e) => setExchange((ex) => ({ ...ex, ratePerGram: Number(e.target.value) }))}
+                  />
+                </Field>
+                <Field label="Deduction (₹)">
+                  <Input
+                    type="number"
+                    min="0"
+                    value={exchange.deductionAmount || ''}
+                    onChange={(e) => setExchange((ex) => ({ ...ex, deductionAmount: Number(e.target.value) }))}
+                  />
+                </Field>
+                <Field label="Tax Treatment">
+                  <Select
+                    value={exchange.taxTreatment}
+                    onChange={(e) =>
+                      setExchange((ex) => ({ ...ex, taxTreatment: e.target.value as ExchangeTaxTreatment }))
+                    }
+                  >
+                    <option value="after_gst">Deduct After GST</option>
+                    <option value="before_gst">Deduct Before GST</option>
+                  </Select>
+                </Field>
+              </CardBody>
+            )}
+          </Card>
+
+          <Card>
+            <CardBody className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Field label="Invoice-Level Discount (₹)">
+                <Input
+                  type="number"
+                  min="0"
+                  value={invoiceDiscount || ''}
+                  onChange={(e) => setInvoiceDiscount(Number(e.target.value))}
+                />
+              </Field>
+              <Field label="Invoice Notes / Remarks">
+                <Textarea
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  rows={1}
+                  placeholder="Optional delivery or stone remarks"
+                />
+              </Field>
+            </CardBody>
+          </Card>
+        </div>
+
+        {/* RIGHT: Live Invoice Preview & Payment */}
+        <div className="xl:col-span-4 space-y-4 xl:sticky xl:top-[76px]">
+          <Card className="overflow-hidden border-brand/25">
+            <div className="bg-brand text-white px-4 py-3 flex items-center justify-between">
+              <div>
+                <div className="text-xs font-semibold">{db.settings.shopName}</div>
+                <div className="text-[10px] text-slate-300">Live GST Invoice Summary</div>
+              </div>
+              <Badge tone="gold">{isIntra ? 'CGST + SGST' : 'IGST'}</Badge>
+            </div>
+            <CardBody className="p-4 space-y-2.5 text-xs tabular-nums">
+              <div className="flex justify-between text-ink-secondary">
+                <span>Total Net Weight</span>
+                <span className="font-semibold text-ink">{valuation.totalNetWeight.toFixed(3)} g</span>
+              </div>
+              {valuation.metalWeightSubtotals.length > 0 && (
+                <div className="rounded-lg bg-subtle/60 px-2.5 py-1.5 space-y-1 text-[10.5px]">
+                  {valuation.metalWeightSubtotals.map((m) => (
+                    <div key={m.metalType} className="flex justify-between text-ink-secondary">
+                      <span className="capitalize font-medium">{m.metalType} Net Wt</span>
+                      <span className="tabular-nums">
+                        {m.netWeight.toFixed(3)} {m.unit}
+                        <span className="text-ink-muted ml-1">(Grs {m.grossWeight.toFixed(3)})</span>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <div className="flex justify-between text-ink-secondary">
+                <span>Gold Value</span>
+                <span>{formatINR(valuation.totalGoldValue)}</span>
+              </div>
+              <div className="flex justify-between text-ink-secondary">
+                <span>Wastage / KDM</span>
+                <span>{formatINR(valuation.totalWastage)}</span>
+              </div>
+              <div className="flex justify-between text-ink-secondary">
+                <span>Labour / Making</span>
+                <span>{formatINR(valuation.totalLabour)}</span>
+              </div>
+              <div className="flex justify-between text-ink-secondary">
+                <span>Stone + Other Charges</span>
+                <span>{formatINR(valuation.totalStoneCharges + valuation.totalOtherCharges)}</span>
+              </div>
+              {valuation.invoiceDiscount > 0 && (
+                <div className="flex justify-between text-danger">
+                  <span>Invoice Discount</span>
+                  <span>-{formatINR(valuation.invoiceDiscount)}</span>
+                </div>
+              )}
+              <div className="border-t border-line pt-2 flex justify-between font-medium">
+                <span>Taxable Subtotal</span>
+                <span>{formatINR(valuation.taxableSubtotal)}</span>
+              </div>
+              {isIntra ? (
+                <>
+                  <div className="flex justify-between text-ink-secondary">
+                    <span>CGST</span>
+                    <span>{formatINR(valuation.cgstTotal)}</span>
+                  </div>
+                  <div className="flex justify-between text-ink-secondary">
+                    <span>SGST</span>
+                    <span>{formatINR(valuation.sgstTotal)}</span>
+                  </div>
+                </>
+              ) : (
+                <div className="flex justify-between text-ink-secondary">
+                  <span>IGST</span>
+                  <span>{formatINR(valuation.igstTotal)}</span>
+                </div>
+              )}
+              {exchange.enabled && (
+                <div className="flex justify-between text-gold font-medium">
+                  <span>Old Gold Exchange</span>
+                  <span>-{formatINR(valuation.exchangeAssessedValue)}</span>
+                </div>
+              )}
+              <div className="flex justify-between text-ink-muted">
+                <span>Round Off</span>
+                <span>{formatINR(valuation.roundOff)}</span>
+              </div>
+              <div className="border-t border-line pt-2.5 flex justify-between items-center text-base font-bold text-ink">
+                <span>Grand Total</span>
+                <span className="text-brand">{formatINR(valuation.grandTotal)}</span>
+              </div>
+              <p className="text-[11px] text-ink-muted italic leading-snug pt-1">
+                {amountToIndianWords(valuation.grandTotal)}
+              </p>
+
+              {panCheck.requiredWarning && (
+                <div className="flex items-start gap-2 rounded-lg border border-warning/30 bg-warning-soft p-2.5 text-[11px] text-warning">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{panCheck.message}</span>
+                </div>
+              )}
+            </CardBody>
+          </Card>
+
+          {/* Optional Immediate Receipt */}
+          <Card>
+            <CardHeader>
+              <label className="flex items-center gap-2 text-xs font-semibold text-ink cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={collectNow}
+                  onChange={(e) => {
+                    setCollectNow(e.target.checked);
+                    if (e.target.checked) setPaidNow(valuation.grandTotal);
+                  }}
+                />
+                Collect Payment Receipt Now
+              </label>
+            </CardHeader>
+            {collectNow && (
+              <CardBody className="p-4 space-y-3">
+                <Field label="Responsible Admin (Mandatory)" required>
+                  <Select
+                    required
+                    value={responsibleAdminId}
+                    onChange={(e) => setResponsibleAdminId(e.target.value)}
+                  >
+                    <option value="">-- Select Admin 01–04 --</option>
+                    {db.admins.filter((a) => a.isActive).map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.code} — {a.displayName}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <Field label="Amount Paid (₹)">
+                    <Input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={paidNow || ''}
+                      onChange={(e) => setPaidNow(Number(e.target.value))}
+                      className="tabular-nums font-semibold"
+                    />
+                  </Field>
+                  <Field label="Method">
+                    <Select value={payMethod} onChange={(e) => setPayMethod(e.target.value as PaymentMethod)}>
+                      <option value="cash">Cash</option>
+                      <option value="upi">UPI</option>
+                      <option value="card">Card</option>
+                      <option value="bank_transfer">Bank Transfer</option>
+                      <option value="cheque">Cheque</option>
+                    </Select>
+                  </Field>
+                </div>
+                <Field label="Reference (Optional)">
+                  <Input value={payRef} onChange={(e) => setPayRef(e.target.value)} placeholder="UPI / Card / Cheque Ref" />
+                </Field>
+              </CardBody>
+            )}
+          </Card>
+
+          <Button variant="gold" size="lg" className="w-full" onClick={handleIssueInvoice}>
+            <CheckCircle2 className="w-4 h-4" /> Issue GST Invoice &amp; Print
+          </Button>
+        </div>
+      </div>
+
+      {/* Quick-Add Customer Modal */}
+      <Modal
+        open={quickCustOpen}
+        onClose={() => setQuickCustOpen(false)}
+        title="Quick-Add Customer"
+        subtitle="Register a customer without leaving Sales & Billing."
+        maxWidth="max-w-md"
+      >
+        <form onSubmit={handleQuickCustomer} className="space-y-3">
+          <Field label="Full Name" required>
+            <Input required value={qcName} onChange={(e) => setQcName(e.target.value)} />
+          </Field>
+          <Field label="Phone Number" required>
+            <Input required value={qcPhone} onChange={(e) => setQcPhone(e.target.value)} />
+          </Field>
+          <Field label="City">
+            <Input value={qcCity} onChange={(e) => setQcCity(e.target.value)} />
+          </Field>
+          <Field label="PAN (Optional)">
+            <Input value={qcPan} onChange={(e) => setQcPan(e.target.value.toUpperCase())} placeholder="ABCDE1234F" />
+          </Field>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="outline" onClick={() => setQuickCustOpen(false)}>Cancel</Button>
+            <Button variant="gold" type="submit">Add &amp; Select</Button>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+};

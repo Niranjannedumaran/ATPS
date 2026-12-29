@@ -1,0 +1,127 @@
+import type { DatabaseState } from '@/types/models';
+import { createInitialEmptyDatabase, DEFAULT_PAYMENT_HANDLERS } from './defaults';
+
+const DB_NAME = 'apts_jewellers_crm_db';
+const DB_VERSION = 1;
+const STORE_NAME = 'app_state';
+const STATE_KEY = 'primary_state';
+
+function openIndexedDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') {
+      reject(new Error('IndexedDB is unavailable in this environment.'));
+      return;
+    }
+    const request = indexedDB.open(DB_NAME, DB_VERSION);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains(STORE_NAME)) {
+        db.createObjectStore(STORE_NAME);
+      }
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error ?? new Error('Failed to open IndexedDB.'));
+  });
+}
+
+export async function loadDatabaseState(): Promise<DatabaseState> {
+  try {
+    const db = await openIndexedDb();
+    return await new Promise<DatabaseState>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readonly');
+      const store = tx.objectStore(STORE_NAME);
+      const req = store.get(STATE_KEY);
+      req.onsuccess = () => {
+        const result = req.result as DatabaseState | undefined;
+        if (result && result.settings && Array.isArray(result.admins)) {
+          // One-time seamless upgrade of default placeholder admin names
+          const nameMap: Record<string, { displayName: string; username: string }> = {
+            'Admin 01 (Owner)': { displayName: 'Father', username: 'father' },
+            'Admin 02': { displayName: 'Rishi', username: 'rishi' },
+            'Admin 03': { displayName: 'Wife', username: 'wife' },
+            'Admin 04': { displayName: 'Jeeva', username: 'jeeva' },
+          };
+          const migratedAdmins = result.admins.map((a) => {
+            const match = nameMap[a.displayName];
+            return match ? { ...a, displayName: match.displayName, username: match.username } : a;
+          });
+          const migratedSettings = {
+            ...result.settings,
+            paymentHandlers:
+              result.settings.paymentHandlers && result.settings.paymentHandlers.length > 0
+                ? result.settings.paymentHandlers
+                : DEFAULT_PAYMENT_HANDLERS.map((h) => ({ ...h })),
+            customerPrefix: result.settings.customerPrefix ?? 'APTS',
+            customerSeparator: result.settings.customerSeparator ?? '-',
+            customerPadding: result.settings.customerPadding ?? 2,
+            customerItemPrefix: result.settings.customerItemPrefix ?? 'APTS',
+            customerItemPadding: result.settings.customerItemPadding ?? 3,
+            digitalPortalEnabled: result.settings.digitalPortalEnabled ?? true,
+            customerQrEnabled: result.settings.customerQrEnabled ?? true,
+            upiQrEnabled: result.settings.upiQrEnabled ?? true,
+            contactQrEnabled: result.settings.contactQrEnabled ?? false,
+            qrExpiryDays: result.settings.qrExpiryDays ?? 365,
+          };
+          resolve({
+            ...result,
+            settings: migratedSettings,
+            admins: migratedAdmins,
+            qrTokens: result.qrTokens ?? [],
+            qrAccessLogs: result.qrAccessLogs ?? [],
+          });
+        } else {
+          const initial = createInitialEmptyDatabase();
+          resolve(initial);
+        }
+      };
+      req.onerror = () => reject(req.error ?? new Error('Failed to read database state.'));
+      tx.oncomplete = () => db.close();
+    });
+  } catch {
+    return createInitialEmptyDatabase();
+  }
+}
+
+export async function saveDatabaseState(state: DatabaseState): Promise<void> {
+  const db = await openIndexedDb();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, 'readwrite');
+    const store = tx.objectStore(STORE_NAME);
+    const req = store.put(state, STATE_KEY);
+    req.onerror = () => reject(req.error ?? new Error('Failed to persist database state.'));
+    tx.oncomplete = () => {
+      db.close();
+      resolve();
+    };
+    tx.onerror = () => reject(tx.error ?? new Error('IndexedDB transaction failed.'));
+  });
+}
+
+export function formatDocNumber(prefix: string, fy: string, seq: number): string {
+  const padded = String(seq).padStart(4, '0');
+  const full = `${prefix}/${fy}/${padded}`;
+  // Enforce GST maximum 16-character invoice number rule
+  return full.length > 16 ? full.slice(0, 16) : full;
+}
+
+export function formatCode(prefix: string, seq: number): string {
+  return `#${prefix}${String(seq).padStart(4, '0')}`;
+}
+
+export function formatCustomerCode(
+  prefix = 'APTS',
+  separator = '-',
+  padding = 2,
+  seq: number
+): string {
+  return `${prefix}${separator}${String(seq).padStart(Math.max(1, padding), '0')}`;
+}
+
+export function formatCustomerItemRef(
+  prefix = 'APTS',
+  separator = '-',
+  padding = 3,
+  seq: number
+): string {
+  return `${prefix}${separator}${String(seq).padStart(Math.max(1, padding), '0')}`;
+}

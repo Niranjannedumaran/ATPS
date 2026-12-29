@@ -1,0 +1,1792 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import type {
+  AdminProfile,
+  AuditLog,
+  Customer,
+  CustomerActivity,
+  CustomerNote,
+  DatabaseState,
+  DocumentLineItem,
+  Estimate,
+  EstimateStatus,
+  Expense,
+  ExpenseCategory,
+  InventoryMovement,
+  InventoryMovementType,
+  Invoice,
+  InvoiceQrToken,
+  MetalRate,
+  NavPage,
+  PermissionKey,
+  Product,
+  QrAccessLog,
+  Receipt,
+  ReceiptAllocation,
+  ShopSettings,
+} from '@/types/models';
+import { createInitialEmptyDatabase } from '@/lib/db/defaults';
+import {
+  formatCode,
+  formatCustomerCode,
+  formatDocNumber,
+  loadDatabaseState,
+  saveDatabaseState,
+} from '@/lib/db/storage';
+import { isSupabaseConfigured, getSupabaseConfigInfo } from '@/lib/db/supabaseClient';
+import {
+  pullStateFromSupabase,
+  pushStateToSupabase,
+  testSupabaseConnection,
+} from '@/lib/db/supabaseSync';
+import { createId, nowISO, todayISO } from '@/lib/utils';
+import {
+  calculateDocumentValuation,
+  type MetalType,
+  type OldGoldExchangeInput,
+  type ValuationItemInput,
+} from '@/lib/domain/valuation';
+import { getStateNameByCode } from '@/lib/domain/gst';
+import {
+  computeInvoiceBalance,
+  requireResponsibleAdmin,
+  validateSplitPayments,
+  type PaymentMethod,
+  type SplitPaymentPart,
+} from '@/lib/domain/payments';
+import { mergeDatabaseStates } from '@/lib/domain/backup';
+import { addPaise, fromPaise, roundGrams, toPaise } from '@/lib/domain/money';
+import { generateOpaqueQrToken } from '@/lib/domain/qr';
+
+interface BillingDraft {
+  sourceEstimateId?: string;
+  sourceEstimateNumber?: string;
+  customerId?: string;
+  items: ValuationItemInput[];
+  invoiceDiscount?: number;
+  exchange?: OldGoldExchangeInput;
+  notes?: string;
+}
+
+interface CrmContextValue {
+  db: DatabaseState;
+  loading: boolean;
+  activeAdmin: AdminProfile;
+  setActiveAdminId: (adminId: string) => void;
+  hasPermission: (perm: PermissionKey) => boolean;
+  activePage: NavPage;
+  setActivePage: (page: NavPage) => void;
+  selectedCustomerId: string | null;
+  openCustomerDetail: (customerId: string) => void;
+  billingDraft: BillingDraft | null;
+  setBillingDraft: (draft: BillingDraft | null) => void;
+  openEstimateInBuilder: (estimateId: string) => void;
+  moveProductToEstimate: (product: Product) => void;
+  estimatePrefillProducts: Product[];
+  clearEstimatePrefill: () => void;
+  printInvoiceId: string | null;
+  setPrintInvoiceId: (id: string | null) => void;
+  printReceiptId: string | null;
+  setPrintReceiptId: (id: string | null) => void;
+  globalSearch: string;
+  setGlobalSearch: (q: string) => void;
+  theme: 'light' | 'dark';
+  toggleTheme: () => void;
+
+  // Actions
+  updateSettings: (patch: Partial<ShopSettings>) => void;
+  updateAdminProfile: (adminId: string, patch: Partial<AdminProfile>) => { ok: boolean; error?: string };
+  addCustomer: (input: Omit<Customer, 'id' | 'customerCode' | 'createdAt' | 'updatedAt' | 'createdBy' | 'archived'>) => { ok: boolean; customer?: Customer; duplicateWarning?: string; error?: string };
+  updateCustomer: (id: string, patch: Partial<Customer>) => { ok: boolean; error?: string };
+  archiveCustomer: (id: string, archived: boolean) => void;
+  addCustomerNote: (customerId: string, noteType: CustomerNote['noteType'], content: string, followUpDate?: string) => void;
+
+  addProduct: (input: Omit<Product, 'id' | 'productCode' | 'defaultNetWeight' | 'stockStatus' | 'createdAt' | 'updatedAt' | 'createdBy'>) => { ok: boolean; product?: Product; error?: string };
+  updateProduct: (id: string, patch: Partial<Product>) => void;
+  recordInventoryMovement: (params: {
+    productId: string;
+    movementType: InventoryMovementType;
+    quantityDelta: number;
+    weightDelta: number;
+    huid?: string;
+    referenceType?: InventoryMovement['referenceType'];
+    referenceId?: string;
+    referenceNumber?: string;
+    remarks?: string;
+  }) => { ok: boolean; error?: string };
+
+  upsertMetalRate: (params: {
+    metalType: MetalType;
+    qualityLabel: string;
+    purityPercent: number;
+    ratePerGram: number;
+    effectiveDate?: string;
+    effectiveTime?: string;
+    remarks?: string;
+  }) => { ok: boolean; rate?: MetalRate; error?: string };
+
+  saveEstimate: (params: {
+    id?: string;
+    customerId: string;
+    estimateDate: string;
+    validUntil?: string;
+    placeOfSupplyCode: string;
+    items: ValuationItemInput[];
+    invoiceDiscount: number;
+    exchange?: OldGoldExchangeInput;
+    notes?: string;
+    status?: EstimateStatus;
+    responsibleAdminId?: string;
+  }) => { ok: boolean; estimate?: Estimate; error?: string };
+  updateEstimateStatus: (estimateId: string, status: EstimateStatus) => void;
+  convertEstimateToInvoice: (estimateId: string, responsibleAdminId?: string) => { ok: boolean; invoice?: Invoice; error?: string };
+
+  createInvoice: (params: {
+    customerId: string;
+    invoiceDate: string;
+    deliveryDate?: string;
+    paymentTerms?: string;
+    placeOfSupplyCode: string;
+    items: ValuationItemInput[];
+    invoiceDiscount: number;
+    exchange?: OldGoldExchangeInput;
+    notes?: string;
+    sourceEstimateId?: string;
+    sourceEstimateNumber?: string;
+    sameAsBilling?: boolean;
+    consigneeSnapshot?: Invoice['consigneeSnapshot'];
+    orderRef?: string;
+    salespersonName?: string;
+    reverseCharge?: boolean;
+    responsibleAdminId?: string;
+    deductStock?: boolean;
+  }) => { ok: boolean; invoice?: Invoice; error?: string };
+  cancelInvoice: (invoiceId: string, reason: string) => { ok: boolean; error?: string };
+
+  createReceipt: (params: {
+    receiptDate: string;
+    customerId: string;
+    allocations: ReceiptAllocation[];
+    amountReceived: number;
+    paymentMethod: PaymentMethod;
+    splitPayments: SplitPaymentPart[];
+    transactionRef?: string;
+    remarks?: string;
+    responsibleAdminId: string;
+    paymentHandlerId?: string;
+    relatedEstimateId?: string;
+  }) => { ok: boolean; receipt?: Receipt; error?: string };
+  cancelReceipt: (receiptId: string, reason: string) => { ok: boolean; error?: string };
+
+  addExpense: (params: {
+    category: ExpenseCategory;
+    description: string;
+    amount: number;
+    paymentMethod: PaymentMethod;
+    expenseDate: string;
+    vendor?: string;
+    responsibleAdminId?: string;
+    remarks?: string;
+  }) => { ok: boolean; expense?: Expense; error?: string };
+
+  restoreBackup: (incoming: DatabaseState) => void;
+  mergeBackup: (incoming: DatabaseState) => { addedTotal: number; skippedTotal: number };
+
+  // Supabase Cloud Sync
+  supabaseConfigured: boolean;
+  supabaseUrl: string;
+  cloudStatus: 'idle' | 'syncing' | 'connected' | 'needs_migration' | 'error';
+  cloudMessage: string;
+  lastSyncedAt: string | null;
+  checkCloudConnection: () => Promise<{ ok: boolean; message: string }>;
+  pushToCloud: () => Promise<{ ok: boolean; message: string }>;
+  pullFromCloud: () => Promise<{ ok: boolean; message: string }>;
+
+  // Secure Digital Customer QR Tokens
+  getActiveQrTokenForInvoice: (invoiceId: string) => InvoiceQrToken | undefined;
+  regenerateInvoiceQrToken: (invoiceId: string) => InvoiceQrToken | undefined;
+  revokeInvoiceQrToken: (invoiceId: string) => void;
+  logQrAccess: (entry: Omit<QrAccessLog, 'id' | 'createdAt'>) => void;
+}
+
+const CrmContext = createContext<CrmContextValue | null>(null);
+
+const THEME_KEY = 'apts_crm_theme';
+const ACTIVE_ADMIN_KEY = 'apts_crm_active_admin';
+
+function recalculateInvoicesWithReceipts(
+  invoices: Invoice[],
+  receipts: Receipt[]
+): Invoice[] {
+  const validByInvoice = new Map<string, number[]>();
+  for (const r of receipts) {
+    if (r.status !== 'valid') continue;
+    for (const alloc of r.allocations) {
+      const list = validByInvoice.get(alloc.invoiceId) ?? [];
+      list.push(alloc.allocatedAmount);
+      validByInvoice.set(alloc.invoiceId, list);
+    }
+  }
+  return invoices.map((inv) => {
+    const payments = validByInvoice.get(inv.id) ?? [];
+    const bal = computeInvoiceBalance({
+      invoiceGrandTotal: inv.grandTotal,
+      validAllocatedPayments: payments,
+    });
+    return {
+      ...inv,
+      paidAmount: bal.paidAmount,
+      balanceDue: inv.status === 'cancelled' ? 0 : bal.balanceDue,
+      overpaidAmount: inv.status === 'cancelled' ? 0 : bal.overpaidAmount,
+      paymentStatus: bal.status,
+    };
+  });
+}
+
+function stockStatusFromQty(qty: number): Product['stockStatus'] {
+  if (qty <= 0) return 'out_of_stock';
+  if (qty <= 2) return 'low_stock';
+  return 'in_stock';
+}
+
+export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [db, setDb] = useState<DatabaseState>(() => createInitialEmptyDatabase());
+  const [loading, setLoading] = useState(true);
+  const [activeAdminId, setActiveAdminIdState] = useState<string>(
+    () => localStorage.getItem(ACTIVE_ADMIN_KEY) || 'admin-01'
+  );
+  const [activePage, setActivePage] = useState<NavPage>('dashboard');
+  const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
+  const [billingDraft, setBillingDraft] = useState<BillingDraft | null>(null);
+  const [estimatePrefillProducts, setEstimatePrefillProducts] = useState<Product[]>([]);
+  const [printInvoiceId, setPrintInvoiceId] = useState<string | null>(null);
+  const [printReceiptId, setPrintReceiptId] = useState<string | null>(null);
+  const [globalSearch, setGlobalSearch] = useState('');
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    const saved = localStorage.getItem(THEME_KEY);
+    return saved === 'dark' ? 'dark' : 'light';
+  });
+  const [cloudStatus, setCloudStatus] = useState<CrmContextValue['cloudStatus']>('idle');
+  const [cloudMessage, setCloudMessage] = useState<string>(
+    isSupabaseConfigured
+      ? 'Supabase configured. Click Test Connection to verify cloud table.'
+      : 'Running in local IndexedDB mode.'
+  );
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const syncTimerRef = useRef<number | null>(null);
+  const cloudReadyRef = useRef(false);
+
+  const dbRef = useRef(db);
+  dbRef.current = db;
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', theme === 'dark');
+    localStorage.setItem(THEME_KEY, theme);
+  }, [theme]);
+
+  useEffect(() => {
+    let active = true;
+    loadDatabaseState().then((loaded) => {
+      if (!active) return;
+      setDb(loaded);
+      setLoading(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Check Supabase on startup if configured
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+    let active = true;
+    testSupabaseConnection().then((res) => {
+      if (!active) return;
+      if (res.ok) {
+        cloudReadyRef.current = true;
+        setCloudStatus('connected');
+        if (res.updatedAt) setLastSyncedAt(res.updatedAt);
+      } else if (res.needsMigration) {
+        cloudReadyRef.current = false;
+        setCloudStatus('needs_migration');
+      } else {
+        cloudReadyRef.current = false;
+        setCloudStatus('error');
+      }
+      setCloudMessage(res.message);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const commit = useCallback((updater: (prev: DatabaseState) => DatabaseState) => {
+    setDb((prev) => {
+      const next = updater(prev);
+      saveDatabaseState(next).catch((err) => {
+        console.error('Failed to persist IndexedDB state:', err);
+      });
+      if (isSupabaseConfigured && cloudReadyRef.current) {
+        if (syncTimerRef.current) window.clearTimeout(syncTimerRef.current);
+        syncTimerRef.current = window.setTimeout(() => {
+          pushStateToSupabase(next, next.admins[0]?.displayName || 'System').then((res) => {
+            if (res.ok && res.updatedAt) {
+              setLastSyncedAt(res.updatedAt);
+              setCloudStatus('connected');
+              setCloudMessage(res.message);
+            }
+          });
+        }, 1200);
+      }
+      return next;
+    });
+  }, []);
+
+  const checkCloudConnection = useCallback(async () => {
+    setCloudStatus('syncing');
+    const res = await testSupabaseConnection();
+    if (res.ok) {
+      cloudReadyRef.current = true;
+      setCloudStatus('connected');
+      if (res.updatedAt) setLastSyncedAt(res.updatedAt);
+    } else if (res.needsMigration) {
+      cloudReadyRef.current = false;
+      setCloudStatus('needs_migration');
+    } else {
+      cloudReadyRef.current = false;
+      setCloudStatus('error');
+    }
+    setCloudMessage(res.message);
+    return { ok: res.ok, message: res.message };
+  }, []);
+
+  const pushToCloud = useCallback(async () => {
+    setCloudStatus('syncing');
+    const operatorName =
+      dbRef.current.admins.find((a) => a.id === activeAdminId)?.displayName || 'Admin';
+    const res = await pushStateToSupabase(dbRef.current, operatorName);
+    if (res.ok) {
+      cloudReadyRef.current = true;
+      setCloudStatus('connected');
+      if (res.updatedAt) setLastSyncedAt(res.updatedAt);
+    } else if (res.needsMigration) {
+      setCloudStatus('needs_migration');
+    } else {
+      setCloudStatus('error');
+    }
+    setCloudMessage(res.message);
+    return { ok: res.ok, message: res.message };
+  }, [activeAdminId]);
+
+  const pullFromCloud = useCallback(async () => {
+    setCloudStatus('syncing');
+    const res = await pullStateFromSupabase();
+    if (res.ok && res.state) {
+      setDb(res.state);
+      await saveDatabaseState(res.state);
+      cloudReadyRef.current = true;
+      setCloudStatus('connected');
+      if (res.updatedAt) setLastSyncedAt(res.updatedAt);
+      setCloudMessage(res.message);
+      return { ok: true, message: res.message };
+    }
+    setCloudStatus('error');
+    setCloudMessage(res.message);
+    return { ok: false, message: res.message };
+  }, []);
+
+  const activeAdmin = useMemo(() => {
+    return db.admins.find((a) => a.id === activeAdminId) ?? db.admins[0];
+  }, [db.admins, activeAdminId]);
+
+  const setActiveAdminId = useCallback((id: string) => {
+    setActiveAdminIdState(id);
+    localStorage.setItem(ACTIVE_ADMIN_KEY, id);
+  }, []);
+
+  const hasPermission = useCallback(
+    (perm: PermissionKey) => {
+      if (!activeAdmin) return false;
+      if (activeAdmin.isOwner || activeAdmin.role === 'owner') return true;
+      return activeAdmin.permissions.includes(perm);
+    },
+    [activeAdmin]
+  );
+
+  const toggleTheme = useCallback(() => {
+    setTheme((t) => (t === 'light' ? 'dark' : 'light'));
+  }, []);
+
+  const pushAudit = (
+    state: DatabaseState,
+    entry: Omit<AuditLog, 'id' | 'createdAt' | 'performedBy'>
+  ): AuditLog[] => {
+    const log: AuditLog = {
+      ...entry,
+      id: createId(),
+      performedBy: activeAdmin?.displayName ?? 'Admin 01',
+      createdAt: nowISO(),
+    };
+    return [log, ...state.auditLogs].slice(0, 1000);
+  };
+
+  const openCustomerDetail = useCallback((customerId: string) => {
+    setSelectedCustomerId(customerId);
+    setActivePage('customer-detail');
+  }, []);
+
+  const moveProductToEstimate = useCallback((product: Product) => {
+    setEstimatePrefillProducts((prev) => [...prev, product]);
+    setActivePage('estimates');
+  }, []);
+
+  const clearEstimatePrefill = useCallback(() => {
+    setEstimatePrefillProducts([]);
+  }, []);
+
+  const openEstimateInBuilder = useCallback((estimateId: string) => {
+    const est = dbRef.current.estimates.find((e) => e.id === estimateId);
+    if (!est) return;
+    setBillingDraft({
+      sourceEstimateId: est.id,
+      sourceEstimateNumber: est.estimateNumber,
+      customerId: est.customerId,
+      items: est.items.map(({ computed: _c, ...rest }) => rest),
+      invoiceDiscount: est.invoiceDiscount,
+      exchange: est.exchange,
+      notes: est.notes,
+    });
+    setActivePage('billing');
+  }, []);
+
+  // --- Settings & Admins ---
+  const updateSettings = useCallback(
+    (patch: Partial<ShopSettings>) => {
+      commit((prev) => {
+        const nextSettings = { ...prev.settings, ...patch, updatedAt: nowISO() };
+        return {
+          ...prev,
+          settings: nextSettings,
+          sequences: {
+            ...prev.sequences,
+            financialYear: nextSettings.financialYear || prev.sequences.financialYear,
+          },
+          auditLogs: pushAudit(prev, {
+            entityType: 'settings',
+            entityId: nextSettings.id,
+            entityLabel: nextSettings.shopName,
+            action: 'update',
+            summary: 'Updated shop settings and configuration.',
+          }),
+        };
+      });
+    },
+    [commit, activeAdmin]
+  );
+
+  const updateAdminProfile = useCallback(
+    (adminId: string, patch: Partial<AdminProfile>) => {
+      const target = dbRef.current.admins.find((a) => a.id === adminId);
+      if (!target) return { ok: false, error: 'Administrator not found.' };
+      commit((prev) => ({
+        ...prev,
+        admins: prev.admins.map((a) =>
+          a.id === adminId ? { ...a, ...patch, updatedAt: nowISO() } : a
+        ),
+        auditLogs: pushAudit(prev, {
+          entityType: 'admin',
+          entityId: adminId,
+          entityLabel: patch.displayName || target.displayName,
+          action: 'update',
+          summary: `Updated administrator profile ${target.code} (${patch.displayName || target.displayName}).`,
+        }),
+      }));
+      return { ok: true };
+    },
+    [commit, activeAdmin]
+  );
+
+  // --- Customers ---
+  const addCustomer: CrmContextValue['addCustomer'] = useCallback(
+    (input) => {
+      const phoneClean = input.phone.replace(/\D/g, '');
+      if (!input.fullName.trim()) {
+        return { ok: false, error: 'Customer name is required.' };
+      }
+      if (!phoneClean || phoneClean.length < 7) {
+        return { ok: false, error: 'Please enter a valid phone number.' };
+      }
+      const duplicate = dbRef.current.customers.find(
+        (c) => !c.archived && c.phone.replace(/\D/g, '') === phoneClean
+      );
+      let createdCustomer: Customer | undefined;
+
+      commit((prev) => {
+        const nextSeq = prev.sequences.customerSeq + 1;
+        const ts = nowISO();
+        const customer: Customer = {
+          ...input,
+          id: createId(),
+          customerCode: formatCustomerCode(
+            prev.settings.customerPrefix || 'APTS',
+            prev.settings.customerSeparator ?? '-',
+            prev.settings.customerPadding ?? 2,
+            nextSeq
+          ),
+          fullName: input.fullName.trim(),
+          phone: input.phone.trim(),
+          itemSequence: 0,
+          archived: false,
+          createdBy: activeAdmin.displayName,
+          createdAt: ts,
+          updatedAt: ts,
+        };
+        createdCustomer = customer;
+        const activity: CustomerActivity = {
+          id: createId(),
+          customerId: customer.id,
+          eventType: 'created',
+          title: 'Customer Registered',
+          description: `Registered as ${customer.customerCode} (${customer.category}).`,
+          createdBy: activeAdmin.displayName,
+          createdAt: ts,
+        };
+        return {
+          ...prev,
+          customers: [customer, ...prev.customers],
+          customerActivities: [activity, ...prev.customerActivities],
+          sequences: { ...prev.sequences, customerSeq: nextSeq },
+          auditLogs: pushAudit(prev, {
+            entityType: 'customer',
+            entityId: customer.id,
+            entityLabel: `${customer.customerCode} ${customer.fullName}`,
+            action: 'create',
+            summary: `Registered customer ${customer.fullName} (${customer.phone}).`,
+          }),
+        };
+      });
+
+      return {
+        ok: true,
+        customer: createdCustomer,
+        duplicateWarning: duplicate
+          ? `Note: Another customer (${duplicate.fullName}, ${duplicate.customerCode}) shares this phone number.`
+          : undefined,
+      };
+    },
+    [commit, activeAdmin]
+  );
+
+  const updateCustomer: CrmContextValue['updateCustomer'] = useCallback(
+    (id, patch) => {
+      const target = dbRef.current.customers.find((c) => c.id === id);
+      if (!target) return { ok: false, error: 'Customer not found.' };
+      commit((prev) => {
+        const ts = nowISO();
+        const activity: CustomerActivity = {
+          id: createId(),
+          customerId: id,
+          eventType: 'updated',
+          title: 'Profile Updated',
+          description: 'Customer contact details were updated.',
+          createdBy: activeAdmin.displayName,
+          createdAt: ts,
+        };
+        return {
+          ...prev,
+          customers: prev.customers.map((c) => (c.id === id ? { ...c, ...patch, updatedAt: ts } : c)),
+          customerActivities: [activity, ...prev.customerActivities],
+          auditLogs: pushAudit(prev, {
+            entityType: 'customer',
+            entityId: id,
+            entityLabel: `${target.customerCode} ${patch.fullName || target.fullName}`,
+            action: 'update',
+            summary: `Updated customer details for ${patch.fullName || target.fullName}.`,
+          }),
+        };
+      });
+      return { ok: true };
+    },
+    [commit, activeAdmin]
+  );
+
+  const archiveCustomer = useCallback(
+    (id: string, archived: boolean) => {
+      commit((prev) => ({
+        ...prev,
+        customers: prev.customers.map((c) =>
+          c.id === id ? { ...c, archived, updatedAt: nowISO() } : c
+        ),
+        auditLogs: pushAudit(prev, {
+          entityType: 'customer',
+          entityId: id,
+          entityLabel: id,
+          action: 'update',
+          summary: archived ? 'Archived customer.' : 'Restored archived customer.',
+        }),
+      }));
+    },
+    [commit, activeAdmin]
+  );
+
+  const addCustomerNote = useCallback(
+    (customerId: string, noteType: CustomerNote['noteType'], content: string, followUpDate?: string) => {
+      if (!content.trim()) return;
+      commit((prev) => {
+        const ts = nowISO();
+        const note: CustomerNote = {
+          id: createId(),
+          customerId,
+          noteType,
+          content: content.trim(),
+          followUpDate,
+          createdBy: activeAdmin.displayName,
+          createdAt: ts,
+        };
+        const activity: CustomerActivity = {
+          id: createId(),
+          customerId,
+          eventType: 'note_added',
+          title: noteType === 'follow_up' ? 'Follow-up Logged' : noteType === 'call' ? 'Call Logged' : 'Note Added',
+          description: content.trim(),
+          createdBy: activeAdmin.displayName,
+          createdAt: ts,
+        };
+        return {
+          ...prev,
+          customerNotes: [note, ...prev.customerNotes],
+          customerActivities: [activity, ...prev.customerActivities],
+        };
+      });
+    },
+    [commit, activeAdmin]
+  );
+
+  // --- Products & Inventory ---
+  const addProduct: CrmContextValue['addProduct'] = useCallback(
+    (input) => {
+      if (!input.name.trim()) return { ok: false, error: 'Product name is required.' };
+      if (input.defaultStoneWeight > input.defaultGrossWeight) {
+        return { ok: false, error: 'Stone weight cannot exceed gross weight.' };
+      }
+      let created: Product | undefined;
+      commit((prev) => {
+        const nextSeq = prev.sequences.productSeq + 1;
+        const ts = nowISO();
+        const netWt = roundGrams(Math.max(0, input.defaultGrossWeight - input.defaultStoneWeight));
+        const product: Product = {
+          ...input,
+          id: createId(),
+          productCode: formatCode('PR', nextSeq),
+          name: input.name.trim(),
+          defaultNetWeight: netWt,
+          stockStatus: stockStatusFromQty(input.stockQuantity),
+          createdBy: activeAdmin.displayName,
+          createdAt: ts,
+          updatedAt: ts,
+        };
+        created = product;
+        const movements = [...prev.inventoryMovements];
+        if (product.stockQuantity > 0) {
+          movements.unshift({
+            id: createId(),
+            productId: product.id,
+            productCode: product.productCode,
+            productName: product.name,
+            movementType: 'opening',
+            quantityDelta: product.stockQuantity,
+            weightDelta: roundGrams(netWt * product.stockQuantity),
+            huid: product.huid,
+            referenceType: 'manual',
+            remarks: 'Opening stock on product registration.',
+            createdBy: activeAdmin.displayName,
+            createdAt: ts,
+          });
+        }
+        return {
+          ...prev,
+          products: [product, ...prev.products],
+          inventoryMovements: movements,
+          sequences: { ...prev.sequences, productSeq: nextSeq },
+          auditLogs: pushAudit(prev, {
+            entityType: 'product',
+            entityId: product.id,
+            entityLabel: `${product.productCode} ${product.name}`,
+            action: 'create',
+            summary: `Added product ${product.name} (${product.quality}, Qty: ${product.stockQuantity}).`,
+          }),
+        };
+      });
+      return { ok: true, product: created };
+    },
+    [commit, activeAdmin]
+  );
+
+  const updateProduct = useCallback(
+    (id: string, patch: Partial<Product>) => {
+      commit((prev) => ({
+        ...prev,
+        products: prev.products.map((p) => {
+          if (p.id !== id) return p;
+          const merged = { ...p, ...patch, updatedAt: nowISO() };
+          merged.defaultNetWeight = roundGrams(
+            Math.max(0, (merged.defaultGrossWeight || 0) - (merged.defaultStoneWeight || 0))
+          );
+          merged.stockStatus = stockStatusFromQty(merged.stockQuantity);
+          return merged;
+        }),
+        auditLogs: pushAudit(prev, {
+          entityType: 'product',
+          entityId: id,
+          entityLabel: patch.name || id,
+          action: 'update',
+          summary: 'Updated product catalogue entry.',
+        }),
+      }));
+    },
+    [commit, activeAdmin]
+  );
+
+  const recordInventoryMovement: CrmContextValue['recordInventoryMovement'] = useCallback(
+    (params) => {
+      const prod = dbRef.current.products.find((p) => p.id === params.productId);
+      if (!prod) return { ok: false, error: 'Product not found.' };
+      commit((prev) => {
+        const ts = nowISO();
+        const mov: InventoryMovement = {
+          id: createId(),
+          productId: prod.id,
+          productCode: prod.productCode,
+          productName: prod.name,
+          movementType: params.movementType,
+          quantityDelta: params.quantityDelta,
+          weightDelta: roundGrams(params.weightDelta),
+          huid: params.huid || prod.huid,
+          referenceType: params.referenceType || 'manual',
+          referenceId: params.referenceId,
+          referenceNumber: params.referenceNumber,
+          remarks: params.remarks,
+          createdBy: activeAdmin.displayName,
+          createdAt: ts,
+        };
+        return {
+          ...prev,
+          inventoryMovements: [mov, ...prev.inventoryMovements],
+          products: prev.products.map((p) => {
+            if (p.id !== prod.id) return p;
+            const nextQty = Math.max(0, p.stockQuantity + params.quantityDelta);
+            return { ...p, stockQuantity: nextQty, stockStatus: stockStatusFromQty(nextQty), updatedAt: ts };
+          }),
+          auditLogs: pushAudit(prev, {
+            entityType: 'inventory',
+            entityId: mov.id,
+            entityLabel: `${prod.productCode} (${params.movementType})`,
+            action: 'stock_move',
+            summary: `${params.movementType}: ${params.quantityDelta >= 0 ? '+' : ''}${params.quantityDelta} qty, ${params.weightDelta >= 0 ? '+' : ''}${params.weightDelta}g.`,
+          }),
+        };
+      });
+      return { ok: true };
+    },
+    [commit, activeAdmin]
+  );
+
+  // --- Gold & Silver Rates ---
+  const upsertMetalRate: CrmContextValue['upsertMetalRate'] = useCallback(
+    (params) => {
+      if (params.ratePerGram <= 0) return { ok: false, error: 'Rate per gram must be greater than zero.' };
+      if (!params.qualityLabel.trim()) return { ok: false, error: 'Quality label is required.' };
+      let savedRate: MetalRate | undefined;
+      commit((prev) => {
+        const ts = nowISO();
+        const effDate = params.effectiveDate || todayISO();
+        const effTime =
+          params.effectiveTime ||
+          new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+        const existing = prev.metalRates.find(
+          (r) =>
+            r.metalType === params.metalType &&
+            r.qualityLabel.toLowerCase() === params.qualityLabel.trim().toLowerCase()
+        );
+        const rate: MetalRate = existing
+          ? {
+              ...existing,
+              purityPercent: params.purityPercent,
+              ratePerGram: params.ratePerGram,
+              effectiveDate: effDate,
+              effectiveTime: effTime,
+              updatedBy: activeAdmin.displayName,
+              remarks: params.remarks,
+              updatedAt: ts,
+            }
+          : {
+              id: createId(),
+              metalType: params.metalType,
+              qualityLabel: params.qualityLabel.trim(),
+              purityPercent: params.purityPercent,
+              ratePerGram: params.ratePerGram,
+              effectiveDate: effDate,
+              effectiveTime: effTime,
+              enteredBy: activeAdmin.displayName,
+              updatedBy: activeAdmin.displayName,
+              remarks: params.remarks,
+              createdAt: ts,
+              updatedAt: ts,
+            };
+        savedRate = rate;
+        const nextRates = existing
+          ? prev.metalRates.map((r) => (r.id === existing.id ? rate : r))
+          : [...prev.metalRates, rate];
+        const historyEntry = {
+          id: createId(),
+          metalRateId: rate.id,
+          metalType: rate.metalType,
+          qualityLabel: rate.qualityLabel,
+          purityPercent: rate.purityPercent,
+          ratePerGram: rate.ratePerGram,
+          effectiveDate: rate.effectiveDate,
+          effectiveTime: rate.effectiveTime,
+          enteredBy: rate.enteredBy,
+          updatedBy: activeAdmin.displayName,
+          remarks: params.remarks,
+          createdAt: ts,
+        };
+        return {
+          ...prev,
+          metalRates: nextRates,
+          rateHistory: [historyEntry, ...prev.rateHistory],
+          auditLogs: pushAudit(prev, {
+            entityType: 'rate',
+            entityId: rate.id,
+            entityLabel: rate.qualityLabel,
+            action: existing ? 'update' : 'create',
+            summary: `Set ${rate.qualityLabel} rate to ₹${rate.ratePerGram.toLocaleString('en-IN')}/g (effective ${effDate} ${effTime}).`,
+          }),
+        };
+      });
+      return { ok: true, rate: savedRate };
+    },
+    [commit, activeAdmin]
+  );
+
+  // --- Estimates ---
+  const saveEstimate: CrmContextValue['saveEstimate'] = useCallback(
+    (params) => {
+      const customer = dbRef.current.customers.find((c) => c.id === params.customerId);
+      if (!customer) return { ok: false, error: 'Please select a customer.' };
+      if (params.items.length === 0) return { ok: false, error: 'Add at least one jewellery item.' };
+
+      const val = calculateDocumentValuation({
+        items: params.items,
+        supplierStateCode: dbRef.current.settings.stateCode,
+        placeOfSupplyCode: params.placeOfSupplyCode,
+        invoiceDiscount: params.invoiceDiscount,
+        exchange: params.exchange,
+      });
+      if (val.validationErrors.length > 0) {
+        return { ok: false, error: val.validationErrors[0] };
+      }
+
+      const lineItems: DocumentLineItem[] = params.items.map((it, idx) => ({
+        ...it,
+        computed: val.items[idx],
+      }));
+
+      let saved: Estimate | undefined;
+      commit((prev) => {
+        const ts = nowISO();
+        const existing = params.id ? prev.estimates.find((e) => e.id === params.id) : undefined;
+        const nextSeq = existing ? prev.sequences.estimateSeq : prev.sequences.estimateSeq + 1;
+        const estNumber = existing
+          ? existing.estimateNumber
+          : formatDocNumber(prev.settings.estimatePrefix, prev.settings.financialYear, nextSeq);
+
+        const estimate: Estimate = {
+          id: existing?.id ?? createId(),
+          estimateNumber: estNumber,
+          customerId: customer.id,
+          customerSnapshot: {
+            customerCode: customer.customerCode,
+            fullName: customer.fullName,
+            phone: customer.phone,
+            address: customer.address,
+            city: customer.city,
+            state: customer.state,
+            stateCode: customer.stateCode,
+            pincode: customer.pincode,
+            gstin: customer.gstin,
+            pan: customer.pan,
+          },
+          estimateDate: params.estimateDate,
+          validUntil: params.validUntil,
+          placeOfSupplyCode: params.placeOfSupplyCode,
+          placeOfSupplyName: getStateNameByCode(params.placeOfSupplyCode),
+          status: params.status ?? existing?.status ?? 'draft',
+          items: lineItems,
+          invoiceDiscount: params.invoiceDiscount,
+          exchange: params.exchange,
+          totalGrossWeight: val.totalGrossWeight,
+          totalStoneWeight: val.totalStoneWeight,
+          totalNetWeight: val.totalNetWeight,
+          taxableSubtotal: val.taxableSubtotal,
+          cgstTotal: val.cgstTotal,
+          sgstTotal: val.sgstTotal,
+          igstTotal: val.igstTotal,
+          totalTax: val.totalTax,
+          roundOff: val.roundOff,
+          grandTotal: val.grandTotal,
+          notes: params.notes,
+          convertedInvoiceId: existing?.convertedInvoiceId,
+          convertedInvoiceNumber: existing?.convertedInvoiceNumber,
+          createdBy: existing?.createdBy ?? activeAdmin.displayName,
+          responsibleAdminId: params.responsibleAdminId ?? existing?.responsibleAdminId,
+          createdAt: existing?.createdAt ?? ts,
+          updatedAt: ts,
+        };
+        saved = estimate;
+        const nextEstimates = existing
+          ? prev.estimates.map((e) => (e.id === existing.id ? estimate : e))
+          : [estimate, ...prev.estimates];
+
+        const activities = existing
+          ? prev.customerActivities
+          : [
+              {
+                id: createId(),
+                customerId: customer.id,
+                eventType: 'estimate_created' as const,
+                title: `Estimate ${estimate.estimateNumber}`,
+                description: `Estimated value ₹${estimate.grandTotal.toLocaleString('en-IN')}.`,
+                referenceId: estimate.id,
+                createdBy: activeAdmin.displayName,
+                createdAt: ts,
+              },
+              ...prev.customerActivities,
+            ];
+
+        return {
+          ...prev,
+          estimates: nextEstimates,
+          customerActivities: activities,
+          sequences: { ...prev.sequences, estimateSeq: nextSeq },
+          auditLogs: pushAudit(prev, {
+            entityType: 'estimate',
+            entityId: estimate.id,
+            entityLabel: estimate.estimateNumber,
+            action: existing ? 'update' : 'create',
+            summary: `${existing ? 'Updated' : 'Created'} estimate ${estimate.estimateNumber} for ${customer.fullName} (₹${estimate.grandTotal.toLocaleString('en-IN')}).`,
+          }),
+        };
+      });
+      return { ok: true, estimate: saved };
+    },
+    [commit, activeAdmin]
+  );
+
+  const updateEstimateStatus = useCallback(
+    (estimateId: string, status: EstimateStatus) => {
+      commit((prev) => ({
+        ...prev,
+        estimates: prev.estimates.map((e) =>
+          e.id === estimateId ? { ...e, status, updatedAt: nowISO() } : e
+        ),
+      }));
+    },
+    [commit]
+  );
+
+  // --- Invoices ---
+  const createInvoice: CrmContextValue['createInvoice'] = useCallback(
+    (params) => {
+      const customer = dbRef.current.customers.find((c) => c.id === params.customerId);
+      if (!customer) return { ok: false, error: 'Please select a customer.' };
+      if (params.items.length === 0) return { ok: false, error: 'Add at least one jewellery item.' };
+
+      const val = calculateDocumentValuation({
+        items: params.items,
+        supplierStateCode: dbRef.current.settings.stateCode,
+        placeOfSupplyCode: params.placeOfSupplyCode,
+        invoiceDiscount: params.invoiceDiscount,
+        exchange: params.exchange,
+      });
+      if (val.validationErrors.length > 0) {
+        return { ok: false, error: val.validationErrors[0] };
+      }
+
+      const lineItems: DocumentLineItem[] = params.items.map((it, idx) => ({
+        ...it,
+        computed: val.items[idx],
+      }));
+
+      let created: Invoice | undefined;
+      commit((prev) => {
+        const ts = nowISO();
+        const nextSeq = prev.sequences.invoiceSeq + 1;
+        const invoiceNumber = formatDocNumber(
+          prev.settings.invoicePrefix,
+          prev.settings.financialYear,
+          nextSeq
+        );
+        const respAdmin = prev.admins.find((a) => a.id === params.responsibleAdminId);
+        const invoice: Invoice = {
+          id: createId(),
+          invoiceNumber,
+          invoiceDate: params.invoiceDate,
+          deliveryDate: params.deliveryDate,
+          paymentTerms: params.paymentTerms,
+          supplyType: val.isIntraState ? 'intra_state' : 'inter_state',
+          placeOfSupplyCode: params.placeOfSupplyCode,
+          placeOfSupplyName: getStateNameByCode(params.placeOfSupplyCode),
+          sourceEstimateId: params.sourceEstimateId,
+          sourceEstimateNumber: params.sourceEstimateNumber,
+          customerId: customer.id,
+          customerSnapshot: {
+            customerCode: customer.customerCode,
+            fullName: customer.fullName,
+            phone: customer.phone,
+            address: customer.address,
+            city: customer.city,
+            state: customer.state,
+            stateCode: customer.stateCode,
+            pincode: customer.pincode,
+            gstin: customer.gstin,
+            pan: customer.pan,
+          },
+          sameAsBilling: params.sameAsBilling ?? true,
+          consigneeSnapshot: params.sameAsBilling === false ? params.consigneeSnapshot : undefined,
+          orderRef: params.orderRef,
+          salespersonName: params.salespersonName,
+          reverseCharge: params.reverseCharge ?? false,
+          metalWeightSubtotals: val.metalWeightSubtotals,
+          shopSnapshot: {
+            shopName: prev.settings.shopName,
+            address: `${prev.settings.address}, ${prev.settings.city} - ${prev.settings.pincode}`,
+            phone: [prev.settings.phone, prev.settings.secondaryPhone].filter(Boolean).join(' / '),
+            email: prev.settings.email,
+            gstin: prev.settings.gstin,
+            state: prev.settings.state,
+            stateCode: prev.settings.stateCode,
+            bankName: prev.settings.bankName,
+            accountName: prev.settings.accountName,
+            accountNumber: prev.settings.accountNumber,
+            ifscCode: prev.settings.ifscCode,
+            branch: prev.settings.branch,
+            upiId: prev.settings.upiId,
+          },
+          items: lineItems,
+          taxSummaryLines: val.taxSummaryLines.map((l) => ({
+            hsnCode: l.hsnCode,
+            gstRatePercent: l.gstRatePercent,
+            taxableValue: l.taxableValue,
+            cgst: l.cgst,
+            sgst: l.sgst,
+            igst: l.igst,
+            totalTax: l.totalTax,
+          })),
+          exchange: params.exchange?.enabled
+            ? { ...params.exchange, assessedValue: val.exchangeAssessedValue }
+            : undefined,
+          totalGrossWeight: val.totalGrossWeight,
+          totalStoneWeight: val.totalStoneWeight,
+          totalNetWeight: val.totalNetWeight,
+          totalGoldValue: val.totalGoldValue,
+          totalWastage: val.totalWastage,
+          totalLabour: val.totalLabour,
+          totalStoneCharges: val.totalStoneCharges,
+          totalOtherCharges: val.totalOtherCharges,
+          totalItemDiscounts: val.totalItemDiscounts,
+          invoiceDiscount: val.invoiceDiscount,
+          taxableSubtotal: val.taxableSubtotal,
+          cgstTotal: val.cgstTotal,
+          sgstTotal: val.sgstTotal,
+          igstTotal: val.igstTotal,
+          totalTax: val.totalTax,
+          roundOff: val.roundOff,
+          grandTotal: val.grandTotal,
+          paidAmount: 0,
+          balanceDue: val.grandTotal,
+          overpaidAmount: 0,
+          paymentStatus: 'unpaid',
+          status: 'issued',
+          notes: params.notes,
+          createdBy: activeAdmin.displayName,
+          responsibleAdminId: respAdmin?.id,
+          responsibleAdminName: respAdmin?.displayName,
+          createdAt: ts,
+          updatedAt: ts,
+        };
+        created = invoice;
+
+        // Deduct inventory via movement ledger if item is linked to catalogue product
+        let nextProducts = prev.products;
+        const newMovements: InventoryMovement[] = [];
+        if (params.deductStock !== false) {
+          for (const it of lineItems) {
+            if (!it.productId) continue;
+            const prod = nextProducts.find((p) => p.id === it.productId);
+            if (!prod) continue;
+            const qtyOut = Math.max(1, it.quantity || 1);
+            newMovements.push({
+              id: createId(),
+              productId: prod.id,
+              productCode: prod.productCode,
+              productName: prod.name,
+              movementType: 'sale',
+              quantityDelta: -qtyOut,
+              weightDelta: -roundGrams(it.computed.netWeight),
+              huid: it.huid || prod.huid,
+              referenceType: 'invoice',
+              referenceId: invoice.id,
+              referenceNumber: invoice.invoiceNumber,
+              remarks: `Sold via ${invoice.invoiceNumber}`,
+              createdBy: activeAdmin.displayName,
+              createdAt: ts,
+            });
+            nextProducts = nextProducts.map((p) => {
+              if (p.id !== prod.id) return p;
+              const nextQty = Math.max(0, p.stockQuantity - qtyOut);
+              return { ...p, stockQuantity: nextQty, stockStatus: stockStatusFromQty(nextQty), updatedAt: ts };
+            });
+          }
+        }
+
+        // Preserve source estimate and link it
+        const nextEstimates = params.sourceEstimateId
+          ? prev.estimates.map((e) =>
+              e.id === params.sourceEstimateId
+                ? {
+                    ...e,
+                    status: 'converted' as const,
+                    convertedInvoiceId: invoice.id,
+                    convertedInvoiceNumber: invoice.invoiceNumber,
+                    updatedAt: ts,
+                  }
+                : e
+            )
+          : prev.estimates;
+
+        const activities: CustomerActivity[] = [
+          {
+            id: createId(),
+            customerId: customer.id,
+            eventType: 'invoice_created',
+            title: `Invoice ${invoice.invoiceNumber}`,
+            description: `Issued GST invoice for ₹${invoice.grandTotal.toLocaleString('en-IN')}.`,
+            referenceId: invoice.id,
+            createdBy: activeAdmin.displayName,
+            createdAt: ts,
+          },
+          ...(invoice.exchange
+            ? [
+                {
+                  id: createId(),
+                  customerId: customer.id,
+                  eventType: 'exchange' as const,
+                  title: `Old Gold Exchange (${invoice.invoiceNumber})`,
+                  description: `${invoice.exchange.grossWeight}g assessed at ₹${invoice.exchange.assessedValue.toLocaleString('en-IN')}.`,
+                  referenceId: invoice.id,
+                  createdBy: activeAdmin.displayName,
+                  createdAt: ts,
+                },
+              ]
+            : []),
+          ...prev.customerActivities,
+        ];
+
+        // Auto-generate opaque revocable Digital Customer QR token for this invoice
+        const expiryDays = prev.settings.qrExpiryDays ?? 365;
+        const expiresAt = new Date(Date.now() + expiryDays * 86400000).toISOString();
+        const newQrToken: InvoiceQrToken = {
+          id: createId(),
+          token: generateOpaqueQrToken(24),
+          invoiceId: invoice.id,
+          invoiceNumber: invoice.invoiceNumber,
+          customerId: customer.id,
+          status: 'active',
+          expiresAt,
+          createdAt: ts,
+        };
+
+        return {
+          ...prev,
+          invoices: [invoice, ...prev.invoices],
+          estimates: nextEstimates,
+          products: nextProducts,
+          inventoryMovements: [...newMovements, ...prev.inventoryMovements],
+          customerActivities: activities,
+          qrTokens: [newQrToken, ...(prev.qrTokens ?? [])],
+          sequences: { ...prev.sequences, invoiceSeq: nextSeq },
+          auditLogs: pushAudit(prev, {
+            entityType: 'invoice',
+            entityId: invoice.id,
+            entityLabel: invoice.invoiceNumber,
+            action: 'create',
+            summary: `Issued invoice ${invoice.invoiceNumber} to ${customer.fullName} for ₹${invoice.grandTotal.toLocaleString('en-IN')}.`,
+          }),
+        };
+      });
+      return { ok: true, invoice: created };
+    },
+    [commit, activeAdmin]
+  );
+
+  const convertEstimateToInvoice: CrmContextValue['convertEstimateToInvoice'] = useCallback(
+    (estimateId, responsibleAdminId) => {
+      const est = dbRef.current.estimates.find((e) => e.id === estimateId);
+      if (!est) return { ok: false, error: 'Estimate not found.' };
+      if (est.status === 'converted' && est.convertedInvoiceId) {
+        return { ok: false, error: `Estimate already converted to ${est.convertedInvoiceNumber}.` };
+      }
+      return createInvoice({
+        customerId: est.customerId,
+        invoiceDate: todayISO(),
+        placeOfSupplyCode: est.placeOfSupplyCode,
+        items: est.items.map(({ computed: _c, ...rest }) => rest),
+        invoiceDiscount: est.invoiceDiscount,
+        exchange: est.exchange,
+        notes: est.notes,
+        sourceEstimateId: est.id,
+        sourceEstimateNumber: est.estimateNumber,
+        responsibleAdminId: responsibleAdminId ?? est.responsibleAdminId,
+      });
+    },
+    [createInvoice]
+  );
+
+  const cancelInvoice: CrmContextValue['cancelInvoice'] = useCallback(
+    (invoiceId, reason) => {
+      if (!hasPermission('cancel')) {
+        return { ok: false, error: 'Your administrator role does not have cancel permission.' };
+      }
+      if (!reason.trim()) return { ok: false, error: 'Cancellation reason is mandatory.' };
+      const inv = dbRef.current.invoices.find((i) => i.id === invoiceId);
+      if (!inv) return { ok: false, error: 'Invoice not found.' };
+      if (inv.status === 'cancelled') return { ok: false, error: 'Invoice is already cancelled.' };
+
+      commit((prev) => {
+        const ts = nowISO();
+        // Reverse stock movements previously deducted by this invoice
+        const saleMovements = prev.inventoryMovements.filter(
+          (m) => m.referenceType === 'invoice' && m.referenceId === invoiceId && m.movementType === 'sale'
+        );
+        let nextProducts = prev.products;
+        const returnMovements: InventoryMovement[] = [];
+        for (const m of saleMovements) {
+          const qtyBack = Math.abs(m.quantityDelta);
+          returnMovements.push({
+            id: createId(),
+            productId: m.productId,
+            productCode: m.productCode,
+            productName: m.productName,
+            movementType: 'return',
+            quantityDelta: qtyBack,
+            weightDelta: Math.abs(m.weightDelta),
+            huid: m.huid,
+            referenceType: 'invoice',
+            referenceId: inv.id,
+            referenceNumber: inv.invoiceNumber,
+            remarks: `Stock restored on cancellation of ${inv.invoiceNumber}: ${reason.trim()}`,
+            createdBy: activeAdmin.displayName,
+            createdAt: ts,
+          });
+          nextProducts = nextProducts.map((p) => {
+            if (p.id !== m.productId) return p;
+            const q = p.stockQuantity + qtyBack;
+            return { ...p, stockQuantity: q, stockStatus: stockStatusFromQty(q), updatedAt: ts };
+          });
+        }
+
+        return {
+          ...prev,
+          invoices: prev.invoices.map((i) =>
+            i.id === invoiceId
+              ? {
+                  ...i,
+                  status: 'cancelled',
+                  balanceDue: 0,
+                  cancellationReason: reason.trim(),
+                  cancelledAt: ts,
+                  cancelledBy: activeAdmin.displayName,
+                  updatedAt: ts,
+                }
+              : i
+          ),
+          products: nextProducts,
+          inventoryMovements: [...returnMovements, ...prev.inventoryMovements],
+          customerActivities: [
+            {
+              id: createId(),
+              customerId: inv.customerId,
+              eventType: 'invoice_cancelled',
+              title: `Invoice ${inv.invoiceNumber} Cancelled`,
+              description: `Reason: ${reason.trim()}`,
+              referenceId: inv.id,
+              createdBy: activeAdmin.displayName,
+              createdAt: ts,
+            },
+            ...prev.customerActivities,
+          ],
+          auditLogs: pushAudit(prev, {
+            entityType: 'invoice',
+            entityId: inv.id,
+            entityLabel: inv.invoiceNumber,
+            action: 'cancel',
+            summary: `Cancelled invoice ${inv.invoiceNumber}.`,
+            reason: reason.trim(),
+          }),
+        };
+      });
+      return { ok: true };
+    },
+    [commit, activeAdmin, hasPermission]
+  );
+
+  // --- Receipts (Four-Admin Accountability Enforced!) ---
+  const createReceipt: CrmContextValue['createReceipt'] = useCallback(
+    (params) => {
+      const adminCheck = requireResponsibleAdmin(params.responsibleAdminId);
+      if (!adminCheck.valid) return { ok: false, error: adminCheck.error! };
+
+      const admin = dbRef.current.admins.find((a) => a.id === params.responsibleAdminId);
+      if (!admin) return { ok: false, error: 'Selected Responsible Administrator was not found.' };
+
+      const customer = dbRef.current.customers.find((c) => c.id === params.customerId);
+      if (!customer) return { ok: false, error: 'Please select a customer.' };
+
+      if (toPaise(params.amountReceived) <= 0) {
+        return { ok: false, error: 'Amount received must be greater than zero.' };
+      }
+
+      if (params.paymentMethod === 'split') {
+        const splitCheck = validateSplitPayments(params.amountReceived, params.splitPayments);
+        if (!splitCheck.valid) return { ok: false, error: splitCheck.error! };
+      }
+
+      const allocatedTotalPaise = addPaise(...params.allocations.map((a) => toPaise(a.allocatedAmount)));
+      if (allocatedTotalPaise > toPaise(params.amountReceived)) {
+        return {
+          ok: false,
+          error: `Allocated total (₹${fromPaise(allocatedTotalPaise).toFixed(2)}) cannot exceed receipt amount.`,
+        };
+      }
+
+      let created: Receipt | undefined;
+      commit((prev) => {
+        const ts = nowISO();
+        const nextSeq = prev.sequences.receiptSeq + 1;
+        const receiptNumber = formatDocNumber(
+          prev.settings.receiptPrefix,
+          prev.settings.financialYear,
+          nextSeq
+        );
+        const normalizedSplits: SplitPaymentPart[] =
+          params.paymentMethod === 'split'
+            ? params.splitPayments
+            : [
+                {
+                  method: params.paymentMethod,
+                  amount: params.amountReceived,
+                  reference: params.transactionRef,
+                },
+              ];
+        const primary = params.allocations[0];
+        // Compute snapshotted customer/invoice balance before & after this receipt
+        const primaryInvoice = primary
+          ? prev.invoices.find((i) => i.id === primary.invoiceId)
+          : undefined;
+        const previousBalance = primaryInvoice
+          ? primaryInvoice.balanceDue
+          : prev.invoices
+              .filter((i) => i.customerId === customer.id && i.status === 'issued')
+              .reduce((s, i) => s + i.balanceDue, 0);
+        const remainingBalance = Math.max(0, previousBalance - params.amountReceived);
+
+        // Resolve physical payment handler snapshot (3rd identity separate from creator & admin)
+        const handler = params.paymentHandlerId
+          ? prev.settings.paymentHandlers?.find((h) => h.id === params.paymentHandlerId)
+          : undefined;
+
+        const receipt: Receipt = {
+          id: createId(),
+          receiptNumber,
+          receiptDate: params.receiptDate,
+          customerId: customer.id,
+          customerName: customer.fullName,
+          customerCode: customer.customerCode,
+          primaryInvoiceId: primary?.invoiceId,
+          primaryInvoiceNumber: primary?.invoiceNumber,
+          relatedEstimateId: params.relatedEstimateId,
+          allocations: params.allocations,
+          amountReceived: params.amountReceived,
+          paymentMethod: params.paymentMethod,
+          splitPayments: normalizedSplits,
+          transactionRef: params.transactionRef,
+          remarks: params.remarks,
+          responsibleAdminId: admin.id,
+          responsibleAdminCode: admin.code,
+          responsibleAdminName: admin.displayName,
+          paymentHandlerId: handler?.id,
+          paymentHandlerName: handler?.name,
+          previousBalance,
+          remainingBalance,
+          createdBy: activeAdmin.displayName,
+          status: 'valid',
+          createdAt: ts,
+          updatedAt: ts,
+        };
+        created = receipt;
+        const nextReceipts = [receipt, ...prev.receipts];
+        const nextInvoices = recalculateInvoicesWithReceipts(prev.invoices, nextReceipts);
+
+        return {
+          ...prev,
+          receipts: nextReceipts,
+          invoices: nextInvoices,
+          customerActivities: [
+            {
+              id: createId(),
+              customerId: customer.id,
+              eventType: 'receipt_created',
+              title: `Receipt ${receipt.receiptNumber}`,
+              description: `Received ₹${receipt.amountReceived.toLocaleString('en-IN')} (${receipt.paymentMethod}) — Responsible: ${admin.displayName}.`,
+              referenceId: receipt.id,
+              createdBy: activeAdmin.displayName,
+              createdAt: ts,
+            },
+            ...prev.customerActivities,
+          ],
+          sequences: { ...prev.sequences, receiptSeq: nextSeq },
+          auditLogs: pushAudit(prev, {
+            entityType: 'receipt',
+            entityId: receipt.id,
+            entityLabel: receipt.receiptNumber,
+            action: 'create',
+            summary: `Receipt ${receipt.receiptNumber} of ₹${receipt.amountReceived.toLocaleString('en-IN')} from ${customer.fullName} | Responsible: ${admin.displayName} | Created by: ${activeAdmin.displayName}.`,
+          }),
+        };
+      });
+      return { ok: true, receipt: created };
+    },
+    [commit, activeAdmin]
+  );
+
+  const cancelReceipt: CrmContextValue['cancelReceipt'] = useCallback(
+    (receiptId, reason) => {
+      if (!hasPermission('cancel')) {
+        return { ok: false, error: 'Your administrator role does not have cancel permission.' };
+      }
+      if (!reason.trim()) return { ok: false, error: 'Cancellation reason is mandatory.' };
+      const rec = dbRef.current.receipts.find((r) => r.id === receiptId);
+      if (!rec) return { ok: false, error: 'Receipt not found.' };
+      if (rec.status === 'cancelled') return { ok: false, error: 'Receipt is already cancelled.' };
+
+      commit((prev) => {
+        const ts = nowISO();
+        const nextReceipts = prev.receipts.map((r) =>
+          r.id === receiptId
+            ? {
+                ...r,
+                status: 'cancelled' as const,
+                cancellationReason: reason.trim(),
+                cancelledAt: ts,
+                cancelledBy: activeAdmin.displayName,
+                updatedAt: ts,
+              }
+            : r
+        );
+        const reversal = {
+          id: createId(),
+          receiptId: rec.id,
+          receiptNumber: rec.receiptNumber,
+          reversedAmount: rec.amountReceived,
+          reason: reason.trim(),
+          reversedBy: activeAdmin.displayName,
+          createdAt: ts,
+        };
+        const nextInvoices = recalculateInvoicesWithReceipts(prev.invoices, nextReceipts);
+        return {
+          ...prev,
+          receipts: nextReceipts,
+          invoices: nextInvoices,
+          paymentReversals: [reversal, ...prev.paymentReversals],
+          customerActivities: [
+            {
+              id: createId(),
+              customerId: rec.customerId,
+              eventType: 'receipt_cancelled',
+              title: `Receipt ${rec.receiptNumber} Reversed`,
+              description: `₹${rec.amountReceived.toLocaleString('en-IN')} reversed. Reason: ${reason.trim()}`,
+              referenceId: rec.id,
+              createdBy: activeAdmin.displayName,
+              createdAt: ts,
+            },
+            ...prev.customerActivities,
+          ],
+          auditLogs: pushAudit(prev, {
+            entityType: 'receipt',
+            entityId: rec.id,
+            entityLabel: rec.receiptNumber,
+            action: 'cancel',
+            summary: `Cancelled & reversed receipt ${rec.receiptNumber} (₹${rec.amountReceived.toLocaleString('en-IN')}).`,
+            reason: reason.trim(),
+          }),
+        };
+      });
+      return { ok: true };
+    },
+    [commit, activeAdmin, hasPermission]
+  );
+
+  // --- Expenses ---
+  const addExpense: CrmContextValue['addExpense'] = useCallback(
+    (params) => {
+      if (!params.description.trim()) return { ok: false, error: 'Expense description is required.' };
+      if (params.amount <= 0) return { ok: false, error: 'Amount must be greater than zero.' };
+      let created: Expense | undefined;
+      commit((prev) => {
+        const ts = nowISO();
+        const nextSeq = prev.sequences.expenseSeq + 1;
+        const expenseNumber = formatDocNumber(
+          prev.settings.expensePrefix,
+          prev.settings.financialYear,
+          nextSeq
+        );
+        const resp = prev.admins.find((a) => a.id === params.responsibleAdminId);
+        const expense: Expense = {
+          id: createId(),
+          expenseNumber,
+          category: params.category,
+          description: params.description.trim(),
+          amount: params.amount,
+          paymentMethod: params.paymentMethod,
+          expenseDate: params.expenseDate,
+          vendor: params.vendor,
+          responsibleAdminId: resp?.id,
+          responsibleAdminName: resp?.displayName,
+          remarks: params.remarks,
+          createdBy: activeAdmin.displayName,
+          createdAt: ts,
+          updatedAt: ts,
+        };
+        created = expense;
+        return {
+          ...prev,
+          expenses: [expense, ...prev.expenses],
+          sequences: { ...prev.sequences, expenseSeq: nextSeq },
+          auditLogs: pushAudit(prev, {
+            entityType: 'expense',
+            entityId: expense.id,
+            entityLabel: expense.expenseNumber,
+            action: 'create',
+            summary: `Logged expense ${expense.category}: ₹${expense.amount.toLocaleString('en-IN')} (${expense.description}).`,
+          }),
+        };
+      });
+      return { ok: true, expense: created };
+    },
+    [commit, activeAdmin]
+  );
+
+  // --- Backup & Restore ---
+  const restoreBackup = useCallback(
+    (incoming: DatabaseState) => {
+      commit((prev) => ({
+        ...incoming,
+        auditLogs: [
+          {
+            id: createId(),
+            entityType: 'backup',
+            entityId: 'restore',
+            entityLabel: 'JSON Restore',
+            action: 'restore',
+            summary: `Restored full backup (${incoming.customers.length} customers, ${incoming.invoices.length} invoices, ${incoming.receipts.length} receipts).`,
+            performedBy: activeAdmin.displayName,
+            createdAt: nowISO(),
+          },
+          ...(incoming.auditLogs ?? prev.auditLogs),
+        ],
+      }));
+    },
+    [commit, activeAdmin]
+  );
+
+  const mergeBackup = useCallback(
+    (incoming: DatabaseState) => {
+      const result = mergeDatabaseStates(dbRef.current, incoming);
+      commit(() => ({
+        ...result.next,
+        auditLogs: [
+          {
+            id: createId(),
+            entityType: 'backup',
+            entityId: 'merge',
+            entityLabel: 'JSON Merge',
+            action: 'merge',
+            summary: `Merged backup: added ${result.addedTotal} records, skipped ${result.skippedTotal} duplicates.`,
+            performedBy: activeAdmin.displayName,
+            createdAt: nowISO(),
+          },
+          ...result.next.auditLogs,
+        ],
+      }));
+      return { addedTotal: result.addedTotal, skippedTotal: result.skippedTotal };
+    },
+    [commit, activeAdmin]
+  );
+
+  // --- Secure Digital Customer QR Token Management ---
+  const getActiveQrTokenForInvoice = useCallback(
+    (invoiceId: string) => {
+      return (db.qrTokens ?? []).find(
+        (t) => t.invoiceId === invoiceId && t.status === 'active'
+      );
+    },
+    [db.qrTokens]
+  );
+
+  const regenerateInvoiceQrToken = useCallback(
+    (invoiceId: string) => {
+      const inv = dbRef.current.invoices.find((i) => i.id === invoiceId);
+      if (!inv) return undefined;
+      const ts = nowISO();
+      const expiryDays = dbRef.current.settings.qrExpiryDays ?? 365;
+      const nextToken: InvoiceQrToken = {
+        id: createId(),
+        token: generateOpaqueQrToken(24),
+        invoiceId: inv.id,
+        invoiceNumber: inv.invoiceNumber,
+        customerId: inv.customerId,
+        status: 'active',
+        expiresAt: new Date(Date.now() + expiryDays * 86400000).toISOString(),
+        createdAt: ts,
+      };
+      commit((prev) => ({
+        ...prev,
+        qrTokens: [
+          nextToken,
+          ...(prev.qrTokens ?? []).map((t) =>
+            t.invoiceId === invoiceId && t.status === 'active'
+              ? { ...t, status: 'revoked' as const, revokedAt: ts, revokedBy: activeAdmin?.displayName ?? 'Admin' }
+              : t
+          ),
+        ],
+        auditLogs: pushAudit(prev, {
+          entityType: 'invoice',
+          entityId: inv.id,
+          entityLabel: inv.invoiceNumber,
+          action: 'update',
+          summary: `Issued new Digital Customer QR token for ${inv.invoiceNumber} (previous token revoked).`,
+        }),
+      }));
+      return nextToken;
+    },
+    [commit, activeAdmin]
+  );
+
+  const revokeInvoiceQrToken = useCallback(
+    (invoiceId: string) => {
+      const ts = nowISO();
+      commit((prev) => ({
+        ...prev,
+        qrTokens: (prev.qrTokens ?? []).map((t) =>
+          t.invoiceId === invoiceId && t.status === 'active'
+            ? { ...t, status: 'revoked' as const, revokedAt: ts, revokedBy: activeAdmin?.displayName ?? 'Admin' }
+            : t
+        ),
+        qrAccessLogs: [
+          {
+            id: createId(),
+            token: invoiceId,
+            eventType: 'token_revoked' as const,
+            detail: `Revoked by ${activeAdmin?.displayName ?? 'Admin'}`,
+            createdAt: ts,
+          },
+          ...(prev.qrAccessLogs ?? []),
+        ].slice(0, 500),
+      }));
+    },
+    [commit, activeAdmin]
+  );
+
+  const logQrAccess = useCallback(
+    (entry: Omit<QrAccessLog, 'id' | 'createdAt'>) => {
+      commit((prev) => ({
+        ...prev,
+        qrAccessLogs: [
+          {
+            ...entry,
+            id: createId(),
+            createdAt: nowISO(),
+          },
+          ...(prev.qrAccessLogs ?? []),
+        ].slice(0, 500),
+      }));
+    },
+    [commit]
+  );
+
+  const value: CrmContextValue = {
+    db,
+    loading,
+    activeAdmin,
+    setActiveAdminId,
+    hasPermission,
+    activePage,
+    setActivePage,
+    selectedCustomerId,
+    openCustomerDetail,
+    billingDraft,
+    setBillingDraft,
+    openEstimateInBuilder,
+    moveProductToEstimate,
+    estimatePrefillProducts,
+    clearEstimatePrefill,
+    printInvoiceId,
+    setPrintInvoiceId,
+    printReceiptId,
+    setPrintReceiptId,
+    globalSearch,
+    setGlobalSearch,
+    theme,
+    toggleTheme,
+    updateSettings,
+    updateAdminProfile,
+    addCustomer,
+    updateCustomer,
+    archiveCustomer,
+    addCustomerNote,
+    addProduct,
+    updateProduct,
+    recordInventoryMovement,
+    upsertMetalRate,
+    saveEstimate,
+    updateEstimateStatus,
+    convertEstimateToInvoice,
+    createInvoice,
+    cancelInvoice,
+    createReceipt,
+    cancelReceipt,
+    addExpense,
+    restoreBackup,
+    mergeBackup,
+    supabaseConfigured: getSupabaseConfigInfo().configured,
+    supabaseUrl: getSupabaseConfigInfo().url,
+    cloudStatus,
+    cloudMessage,
+    lastSyncedAt,
+    checkCloudConnection,
+    pushToCloud,
+    pullFromCloud,
+    getActiveQrTokenForInvoice,
+    regenerateInvoiceQrToken,
+    revokeInvoiceQrToken,
+    logQrAccess,
+  };
+
+  return <CrmContext.Provider value={value}>{children}</CrmContext.Provider>;
+};
+
+export function useCrm(): CrmContextValue {
+  const ctx = useContext(CrmContext);
+  if (!ctx) throw new Error('useCrm must be used inside CrmProvider');
+  return ctx;
+}

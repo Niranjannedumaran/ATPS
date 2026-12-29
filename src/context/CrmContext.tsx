@@ -283,37 +283,58 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     localStorage.setItem(THEME_KEY, theme);
   }, [theme]);
 
+  // Supabase-First Startup: always load live data from Supabase when configured,
+  // with IndexedDB acting as fast local cache if offline.
   useEffect(() => {
     let active = true;
-    loadDatabaseState().then((loaded) => {
+    const bootstrap = async () => {
+      const localState = await loadDatabaseState();
       if (!active) return;
-      setDb(loaded);
-      setLoading(false);
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
 
-  // Check Supabase on startup if configured
-  useEffect(() => {
-    if (!isSupabaseConfigured) return;
-    let active = true;
-    testSupabaseConnection().then((res) => {
+      if (!isSupabaseConfigured) {
+        setDb(localState);
+        setLoading(false);
+        return;
+      }
+
+      setCloudStatus('syncing');
+      const pulled = await pullStateFromSupabase();
       if (!active) return;
-      if (res.ok) {
+
+      if (pulled.ok && pulled.state) {
+        // Cloud has authoritative live data — load it and cache locally
+        setDb(pulled.state);
+        saveDatabaseState(pulled.state).catch(() => {});
         cloudReadyRef.current = true;
         setCloudStatus('connected');
-        if (res.updatedAt) setLastSyncedAt(res.updatedAt);
-      } else if (res.needsMigration) {
-        cloudReadyRef.current = false;
-        setCloudStatus('needs_migration');
+        if (pulled.updatedAt) setLastSyncedAt(pulled.updatedAt);
+        setCloudMessage(pulled.message);
+      } else if (pulled.empty) {
+        // Connected & table exists, first run — push local state to Supabase immediately
+        setDb(localState);
+        const pushed = await pushStateToSupabase(
+          localState,
+          localState.admins[0]?.displayName || 'System'
+        );
+        if (!active) return;
+        cloudReadyRef.current = pushed.ok;
+        setCloudStatus(pushed.ok ? 'connected' : 'error');
+        if (pushed.updatedAt) setLastSyncedAt(pushed.updatedAt);
+        setCloudMessage(
+          pushed.ok
+            ? 'Connected to Supabase! Initial workspace data saved to cloud.'
+            : pushed.message
+        );
       } else {
+        // Offline or migration missing — fall back to local cache gracefully
+        setDb(localState);
         cloudReadyRef.current = false;
-        setCloudStatus('error');
+        setCloudStatus(pulled.needsMigration ? 'needs_migration' : 'error');
+        setCloudMessage(pulled.message);
       }
-      setCloudMessage(res.message);
-    });
+      setLoading(false);
+    };
+    bootstrap();
     return () => {
       active = false;
     };
@@ -323,19 +344,23 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setDb((prev) => {
       const next = updater(prev);
       saveDatabaseState(next).catch((err) => {
-        console.error('Failed to persist IndexedDB state:', err);
+        console.error('Failed to persist IndexedDB cache:', err);
       });
       if (isSupabaseConfigured && cloudReadyRef.current) {
         if (syncTimerRef.current) window.clearTimeout(syncTimerRef.current);
         syncTimerRef.current = window.setTimeout(() => {
+          setCloudStatus('syncing');
           pushStateToSupabase(next, next.admins[0]?.displayName || 'System').then((res) => {
             if (res.ok && res.updatedAt) {
               setLastSyncedAt(res.updatedAt);
               setCloudStatus('connected');
+              setCloudMessage('All changes saved live to Supabase.');
+            } else {
+              setCloudStatus('error');
               setCloudMessage(res.message);
             }
           });
-        }, 1200);
+        }, 300);
       }
       return next;
     });

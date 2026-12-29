@@ -61,6 +61,8 @@ export async function testSupabaseConnection(): Promise<SupabaseSyncResult> {
 
 export async function pullStateFromSupabase(): Promise<{
   ok: boolean;
+  empty?: boolean;
+  needsMigration?: boolean;
   state?: DatabaseState;
   updatedAt?: string;
   message: string;
@@ -76,16 +78,26 @@ export async function pullStateFromSupabase(): Promise<{
       .maybeSingle();
 
     if (error) {
-      return { ok: false, message: error.message };
+      const missingTable =
+        error.code === '42P01' ||
+        error.message.toLowerCase().includes('does not exist') ||
+        error.message.toLowerCase().includes('schema cache');
+      return {
+        ok: false,
+        needsMigration: missingTable,
+        message: missingTable
+          ? 'Run supabase/migrations/002_crm_sync_table.sql in Supabase SQL Editor first.'
+          : error.message,
+      };
     }
     if (!data?.state_json) {
-      return { ok: false, message: 'No cloud data found yet in Supabase.' };
+      return { ok: false, empty: true, message: 'No cloud data found yet in Supabase.' };
     }
     return {
       ok: true,
       state: data.state_json as DatabaseState,
       updatedAt: data.updated_at,
-      message: 'Loaded latest data from Supabase cloud.',
+      message: 'Loaded live data from Supabase cloud.',
     };
   } catch (err) {
     return {

@@ -25,11 +25,15 @@ export function generateOpaqueQrToken(byteLength = 24): string {
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-/** Build the Digital Invoice QR URL containing ONLY the opaque token (zero PII). */
+/**
+ * Build the Digital Invoice QR URL pointing DIRECTLY to a real binary PDF endpoint.
+ * Scanning opens `application/pdf` directly on the phone — NEVER the CRM website or dashboard.
+ */
 export function buildDigitalInvoiceQrUrl(token: string, origin?: string): string {
-  const base =
-    origin ?? (typeof window !== 'undefined' ? window.location.origin : 'https://aptsjewellers.local');
-  return `${base}/#/portal/${encodeURIComponent(token)}`;
+  const base = (
+    origin ?? (typeof window !== 'undefined' ? window.location.origin : 'https://atps-kappa.vercel.app')
+  ).replace(/\/+$/, '');
+  return `${base}/bill/${encodeURIComponent(token)}.pdf`;
 }
 
 /** Build a compliant UPI payment URI (only when merchant UPI ID is configured). */

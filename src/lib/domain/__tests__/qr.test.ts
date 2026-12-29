@@ -20,7 +20,7 @@ describe('Secure Digital Customer QR System', () => {
   it('never embeds PII in Digital Invoice QR URL', () => {
     const token = generateOpaqueQrToken();
     const url = buildDigitalInvoiceQrUrl(token, 'https://apts.example');
-    expect(url).toBe(`https://apts.example/#/portal/${token}`);
+    expect(url).toBe(`https://apts.example/bill/${token}.pdf`);
     expect(url).not.toContain('9894211474');
     expect(url).not.toContain('Rishi');
   });

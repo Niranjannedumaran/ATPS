@@ -1,6 +1,8 @@
 {
   "rewrites": [
     { "source": "/health", "destination": "/api/health" },
+    { "source": "/bill/:token.pdf", "destination": "/api/bill?token=:token" },
+    { "source": "/bill/:token", "destination": "/api/bill?token=:token" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }

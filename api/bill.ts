@@ -1,7 +1,10 @@
 import { jsPDF } from 'jspdf';
+import fs from 'node:fs';
+import path from 'node:path';
 
 interface ReqLike {
   query?: Record<string, string | string[] | undefined>;
+  headers?: Record<string, string | string[] | undefined>;
   url?: string;
 }
 
@@ -152,7 +155,38 @@ function amountToWords(amount: number): string {
   return `${prefix}Rupees ${body} Only`;
 }
 
-function buildPdfBuffer(invoice: InvoiceLike, settings: SettingsLike): Buffer {
+let cachedHallmarkDataUrl: string | null = null;
+
+async function loadHallmarkLogoDataUrl(origin: string): Promise<string | null> {
+  if (cachedHallmarkDataUrl) return cachedHallmarkDataUrl;
+  try {
+    const diskPath = path.join(process.cwd(), 'public', 'bis-hallmark-logo.png');
+    if (fs.existsSync(diskPath)) {
+      const buf = fs.readFileSync(diskPath);
+      cachedHallmarkDataUrl = `data:image/png;base64,${buf.toString('base64')}`;
+      return cachedHallmarkDataUrl;
+    }
+  } catch {
+    // Fall back to HTTP fetch from deployed origin
+  }
+  try {
+    const res = await fetch(`${origin}/bis-hallmark-logo.png`);
+    if (res.ok) {
+      const arr = await res.arrayBuffer();
+      cachedHallmarkDataUrl = `data:image/png;base64,${Buffer.from(arr).toString('base64')}`;
+      return cachedHallmarkDataUrl;
+    }
+  } catch {
+    // Ignore if unreachable
+  }
+  return null;
+}
+
+function buildPdfBuffer(
+  invoice: InvoiceLike,
+  settings: SettingsLike,
+  hallmarkDataUrl: string | null
+): Buffer {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const pageW = 210;
   const margin = 12;
@@ -184,6 +218,14 @@ function buildPdfBuffer(invoice: InvoiceLike, settings: SettingsLike): Buffer {
 
   // Showroom header
   y += 9;
+  // Place official BIS Hallmark logo on top-right of the PDF header
+  if (hallmarkDataUrl) {
+    try {
+      doc.addImage(hallmarkDataUrl, 'PNG', pageW - margin - 20, 17, 19, 17);
+    } catch {
+      // Skip image only if decoding fails
+    }
+  }
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(18);
   doc.setTextColor(12, 59, 78);
@@ -518,7 +560,14 @@ export default async function handler(req: ReqLike, res: ResLike) {
       return;
     }
 
-    const pdfBuffer = buildPdfBuffer(invoice, state.settings ?? {});
+    const rawProto = req.headers?.['x-forwarded-proto'];
+    const rawHost = req.headers?.['x-forwarded-host'] || req.headers?.host;
+    const proto = (Array.isArray(rawProto) ? rawProto[0] : rawProto) || 'https';
+    const host = (Array.isArray(rawHost) ? rawHost[0] : rawHost) || 'atps-kappa.vercel.app';
+    const origin = `${proto}://${host}`;
+    const hallmarkDataUrl = await loadHallmarkLogoDataUrl(origin);
+
+    const pdfBuffer = buildPdfBuffer(invoice, state.settings ?? {}, hallmarkDataUrl);
     const safeName = `APTS-${invoice.invoiceNumber.replace(/[^A-Za-z0-9_-]/g, '-')}.pdf`;
 
     res.setHeader('Content-Type', 'application/pdf');

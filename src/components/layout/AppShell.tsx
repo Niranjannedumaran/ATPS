@@ -25,11 +25,14 @@ import {
   Plus,
   ChevronDown,
   UserCheck,
+  KeyRound,
 } from 'lucide-react';
 import { useCrm } from '@/context/CrmContext';
+import { useToast } from '@/context/ToastContext';
 import type { NavPage } from '@/types/models';
 import { cn } from '@/lib/utils';
 import { GlobalSearchOverlay } from '@/components/search/GlobalSearchModal';
+import { Button, Field, Input, Modal } from '@/components/ui/Primitives';
 
 interface NavItem {
   id: NavPage;
@@ -79,6 +82,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     activeAdmin,
     setActiveAdminId,
     logout,
+    changeOwnPassword,
     activePage,
     setActivePage,
     globalSearch,
@@ -86,6 +90,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     theme,
     toggleTheme,
   } = useCrm();
+  const toast = useToast();
 
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -93,6 +98,30 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const [adminMenuOpen, setAdminMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [pwModalOpen, setPwModalOpen] = useState(false);
+  const [curPw, setCurPw] = useState('');
+  const [newPw, setNewPw] = useState('');
+  const [confirmPw, setConfirmPw] = useState('');
+  const [pwError, setPwError] = useState('');
+
+  const handleChangeOwnPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (newPw !== confirmPw) {
+      setPwError('New password and confirmation do not match.');
+      return;
+    }
+    const res = await changeOwnPassword(curPw, newPw);
+    if (!res.ok) {
+      setPwError(res.error || 'Could not change password.');
+      return;
+    }
+    setPwError('');
+    setCurPw('');
+    setNewPw('');
+    setConfirmPw('');
+    setPwModalOpen(false);
+    toast.success('Your password has been updated securely (SHA-256 hashed).');
+  };
 
   const notifications = useMemo(() => {
     const items: { id: string; title: string; subtitle: string; page: NavPage }[] = [];
@@ -459,7 +488,18 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                         {adm.id === activeAdmin.id && <UserCheck className="w-3.5 h-3.5 text-gold" />}
                       </button>
                     ))}
-                    <div className="border-t border-line mt-1 pt-1">
+                    <div className="border-t border-line mt-1 pt-1 space-y-0.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAdminMenuOpen(false);
+                          setPwError('');
+                          setPwModalOpen(true);
+                        }}
+                        className="w-full flex items-center gap-2 text-left rounded-lg px-2.5 py-2 text-xs font-medium text-ink hover:bg-subtle cursor-pointer"
+                      >
+                        <KeyRound className="w-3.5 h-3.5 text-gold" /> Change My Password
+                      </button>
                       <button
                         type="button"
                         onClick={() => {
@@ -487,6 +527,46 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           {children}
         </main>
       </div>
+
+      <Modal
+        open={pwModalOpen}
+        onClose={() => setPwModalOpen(false)}
+        title={`Change Password — ${activeAdmin.displayName}`}
+        subtitle="Passwords are hashed with SHA-256 and synced to Supabase."
+        maxWidth="max-w-sm"
+      >
+        <form onSubmit={handleChangeOwnPassword} className="space-y-3">
+          <Field label="Current Password" required>
+            <Input
+              required
+              type="password"
+              value={curPw}
+              onChange={(e) => setCurPw(e.target.value)}
+            />
+          </Field>
+          <Field label="New Password (min 6 chars)" required>
+            <Input
+              required
+              type="password"
+              value={newPw}
+              onChange={(e) => setNewPw(e.target.value)}
+            />
+          </Field>
+          <Field label="Confirm New Password" required>
+            <Input
+              required
+              type="password"
+              value={confirmPw}
+              onChange={(e) => setConfirmPw(e.target.value)}
+            />
+          </Field>
+          {pwError && <p className="text-xs text-danger">{pwError}</p>}
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="outline" onClick={() => setPwModalOpen(false)}>Cancel</Button>
+            <Button variant="gold" type="submit">Update Password</Button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 };

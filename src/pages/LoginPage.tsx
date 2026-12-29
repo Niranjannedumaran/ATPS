@@ -10,9 +10,9 @@ export const LoginPage: React.FC = () => {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = login(username, password);
+    const res = await login(username, password);
     if (!res.ok) {
       setError(res.error || 'Invalid User ID or password.');
       return;

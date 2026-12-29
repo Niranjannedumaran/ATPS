@@ -56,6 +56,7 @@ import {
 import { mergeDatabaseStates } from '@/lib/domain/backup';
 import { addPaise, fromPaise, roundGrams, toPaise } from '@/lib/domain/money';
 import { generateOpaqueQrToken } from '@/lib/domain/qr';
+import { hashPassword, validateNewPassword, verifyPassword } from '@/lib/domain/security';
 
 interface BillingDraft {
   sourceEstimateId?: string;
@@ -71,8 +72,12 @@ interface CrmContextValue {
   db: DatabaseState;
   loading: boolean;
   isAuthenticated: boolean;
-  login: (username: string, password: string) => { ok: boolean; error?: string };
+  login: (username: string, password: string) => Promise<{ ok: boolean; error?: string }>;
   logout: () => void;
+  changeOwnPassword: (
+    currentPassword: string,
+    newPassword: string
+  ) => Promise<{ ok: boolean; error?: string }>;
   activeAdmin: AdminProfile;
   setActiveAdminId: (adminId: string) => void;
   hasPermission: (perm: PermissionKey) => boolean;
@@ -436,7 +441,7 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     sessionStorage.setItem(SESSION_AUTH_KEY, id);
   }, []);
 
-  const login = useCallback((username: string, password: string) => {
+  const login = useCallback(async (username: string, password: string) => {
     const u = username.trim().toLowerCase();
     const p = password;
     if (!u || !p) {
@@ -451,7 +456,8 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { ok: false, error: 'Admin ID not found or inactive.' };
     }
     const expected = admin.password || `${admin.username.toLowerCase()}@123`;
-    if (p !== expected) {
+    const matched = await verifyPassword(p, expected);
+    if (!matched) {
       return { ok: false, error: 'Incorrect password.' };
     }
     setActiveAdminIdState(admin.id);
@@ -460,6 +466,34 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     localStorage.setItem(ACTIVE_ADMIN_KEY, admin.id);
     return { ok: true };
   }, []);
+
+  const changeOwnPassword = useCallback(
+    async (currentPassword: string, newPassword: string) => {
+      const admin = dbRef.current.admins.find((a) => a.id === activeAdminId);
+      if (!admin) return { ok: false, error: 'Active administrator not found.' };
+      const expected = admin.password || `${admin.username.toLowerCase()}@123`;
+      const ok = await verifyPassword(currentPassword, expected);
+      if (!ok) return { ok: false, error: 'Current password is incorrect.' };
+      const check = validateNewPassword(newPassword);
+      if (!check.valid) return { ok: false, error: check.error || 'Invalid new password.' };
+      const hashed = await hashPassword(newPassword);
+      commit((prev) => ({
+        ...prev,
+        admins: prev.admins.map((a) =>
+          a.id === admin.id ? { ...a, password: hashed, updatedAt: nowISO() } : a
+        ),
+        auditLogs: pushAudit(prev, {
+          entityType: 'admin',
+          entityId: admin.id,
+          entityLabel: admin.displayName,
+          action: 'update',
+          summary: `${admin.displayName} updated their own login password (stored securely hashed).`,
+        }),
+      }));
+      return { ok: true };
+    },
+    [activeAdminId, commit]
+  );
 
   const logout = useCallback(() => {
     setIsAuthenticated(false);
@@ -1793,6 +1827,7 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     isAuthenticated,
     login,
     logout,
+    changeOwnPassword,
     activeAdmin,
     setActiveAdminId,
     hasPermission,

@@ -14,6 +14,12 @@ import {
   buildUpiPaymentUri,
 } from '@/lib/domain/qr';
 
+/** Strip any legacy "Admin 01 —" prefix so signature & bill show ONLY the person's name. */
+function cleanAdminName(name?: string): string {
+  if (!name) return '';
+  return name.replace(/^Admin\s*0?\d+\s*[—\-:]\s*/i, '').trim();
+}
+
 /** Minimal geometric diamond crest for authentic white-paper jewellery bill header. */
 const JewelleryCrest: React.FC = () => (
   <div className="w-12 h-12 rounded-full border border-slate-300 bg-slate-50 flex items-center justify-center shrink-0">
@@ -407,9 +413,11 @@ export const PrintOverlays: React.FC = () => {
                   )}
                   {invoice.responsibleAdminName && (
                     <tr>
-                      <td className="font-semibold text-slate-700">Responsible Admin</td>
+                      <td className="font-semibold text-slate-700">Managed By</td>
                       <td className="text-slate-500">:</td>
-                      <td className="text-slate-900">{invoice.responsibleAdminName}</td>
+                      <td className="font-semibold text-slate-900">
+                        {cleanAdminName(invoice.responsibleAdminName)}
+                      </td>
                     </tr>
                   )}
                   {invoice.sourceEstimateNumber && (
@@ -701,11 +709,16 @@ export const PrintOverlays: React.FC = () => {
                 {' '}• <em>E. &amp; O.E.</em> (Errors &amp; Omissions Excepted).
               </div>
             </div>
-            <div className="col-span-4 text-right pt-14">
-              <div className="inline-block min-w-[165px] text-center border-t border-slate-500 pt-1.5 text-[10px] text-slate-800">
-                For <strong>{invoice.shopSnapshot.shopName}</strong>
-                <div className="text-[9.5px] font-semibold text-slate-700 mt-0.5">
-                  Authorised Signatory
+            <div className="col-span-4 text-right pt-10">
+              <div className="inline-block min-w-[175px] text-center">
+                <div className="text-[12px] font-semibold text-[#0c3b4e] pb-1.5 min-h-[22px]">
+                  {cleanAdminName(invoice.responsibleAdminName || invoice.createdBy)}
+                </div>
+                <div className="border-t border-slate-500 pt-1.5 text-[10px] text-slate-800">
+                  For <strong>{invoice.shopSnapshot.shopName}</strong>
+                  <div className="text-[9.5px] font-semibold text-slate-700 mt-0.5">
+                    Authorised Signatory
+                  </div>
                 </div>
               </div>
             </div>
@@ -944,16 +957,16 @@ export const PrintOverlays: React.FC = () => {
             {/* Accountability Strip */}
             <div className="grid grid-cols-3 gap-3 border border-slate-300 bg-slate-50 px-4 py-2 text-[10px]">
               <div>
-                <span className="text-slate-500">Responsible Admin (Owner): </span>
-                <strong className="text-[#0c3b4e]">{receipt.responsibleAdminName}</strong>
+                <span className="text-slate-500">Managed By: </span>
+                <strong className="text-[#0c3b4e]">{cleanAdminName(receipt.responsibleAdminName)}</strong>
               </div>
               <div className="text-center">
                 <span className="text-slate-500">Handler (Collected By): </span>
-                <strong className="text-slate-800">{receipt.paymentHandlerName || '—'}</strong>
+                <strong className="text-slate-800">{cleanAdminName(receipt.paymentHandlerName) || '—'}</strong>
               </div>
               <div className="text-right">
                 <span className="text-slate-500">Entered By (Typed By): </span>
-                <strong className="text-slate-800">{receipt.createdBy}</strong>
+                <strong className="text-slate-800">{cleanAdminName(receipt.createdBy)}</strong>
               </div>
             </div>
 
@@ -1028,6 +1041,9 @@ export const PrintOverlays: React.FC = () => {
               <span>BIS 916 Hallmark</span>
             </div>
             <div className="text-center">
+              <div className="text-[12px] font-semibold text-[#0c3b4e] pb-1.5 min-h-[22px]">
+                {cleanAdminName(receipt.responsibleAdminName || receipt.createdBy)}
+              </div>
               <div className="border-t border-slate-500 pt-1.5 text-slate-700">
                 For <strong>{db.settings.shopName}</strong>
                 <div className="text-[9px] text-slate-500">Authorised Signatory</div>

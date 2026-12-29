@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Printer, X, Diamond, ExternalLink, RefreshCw, Ban } from 'lucide-react';
+import { Printer, X, Diamond, ExternalLink, RefreshCw, Ban, Share2, Copy } from 'lucide-react';
 import { useCrm } from '@/context/CrmContext';
+import { useToast } from '@/context/ToastContext';
 import { Button } from '@/components/ui/Primitives';
 import { formatINR } from '@/lib/domain/money';
 import { amountToIndianWords } from '@/lib/domain/numberToWords';
@@ -53,6 +54,7 @@ export const PrintOverlays: React.FC = () => {
     regenerateInvoiceQrToken,
     revokeInvoiceQrToken,
   } = useCrm();
+  const toast = useToast();
 
   const [paperSize, setPaperSize] = useState<'A4' | 'A5'>('A4');
   const [copyLabel, setCopyLabel] = useState<
@@ -103,6 +105,51 @@ export const PrintOverlays: React.FC = () => {
     window.location.hash = `#/portal/${encodeURIComponent(tok.token)}`;
   };
 
+  const handleShareBillLink = async () => {
+    if (!invoice) return;
+    const tok = activeQrToken ?? regenerateInvoiceQrToken(invoice.id);
+    if (!tok) return;
+    const url = buildDigitalInvoiceQrUrl(tok.token, qrBaseOrigin);
+    const shareText = `${db.settings.shopName} — Digital GST Invoice ${invoice.invoiceNumber} (${formatINR(invoice.grandTotal)}): ${url}`;
+
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: `${db.settings.shopName} — ${invoice.invoiceNumber}`,
+          text: `Your digital jewellery bill from ${db.settings.shopName}`,
+          url,
+        });
+        return;
+      } catch {
+        // User cancelled or share sheet rejected — fall back cleanly
+      }
+    }
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(url);
+        toast.success('Digital bill QR link copied! Paste in WhatsApp or SMS to share.');
+        return;
+      }
+    } catch {
+      // Fallback below
+    }
+    // Ultimate mobile-friendly fallback: open WhatsApp share directly
+    window.open(`https://wa.me/?text=${encodeURIComponent(shareText)}`, '_blank', 'noopener,noreferrer');
+  };
+
+  const handleCopyBillLink = async () => {
+    if (!invoice) return;
+    const tok = activeQrToken ?? regenerateInvoiceQrToken(invoice.id);
+    if (!tok) return;
+    const url = buildDigitalInvoiceQrUrl(tok.token, qrBaseOrigin);
+    try {
+      await navigator.clipboard.writeText(url);
+      toast.success('Bill QR link copied to clipboard.');
+    } catch {
+      window.prompt('Copy this digital bill link:', url);
+    }
+  };
+
   // Ensure authentic minimum blank rows inside the ruled table like real showroom bills
   const invoiceBlankRows = invoice ? Math.max(0, 7 - invoice.items.length) : 0;
   // Look up linked invoice for Payment Receipt so CGST / SGST / Taxable breakdown shows clearly
@@ -148,8 +195,14 @@ export const PrintOverlays: React.FC = () => {
                 <option value="Duplicate for Transporter">Duplicate for Transporter</option>
                 <option value="Triplicate for Supplier">Triplicate for Supplier</option>
               </select>
-              <Button variant="outline" size="sm" onClick={handlePreviewPortal} title="Open OTP Digital Customer Portal">
-                <ExternalLink className="w-3.5 h-3.5" /> Test QR Portal
+              <Button variant="outline" size="sm" onClick={handleShareBillLink} title="Share Bill QR Link on Phone / WhatsApp">
+                <Share2 className="w-3.5 h-3.5" /> Share QR
+              </Button>
+              <Button variant="ghost" size="sm" onClick={handleCopyBillLink} title="Copy Bill QR Link">
+                <Copy className="w-3.5 h-3.5" />
+              </Button>
+              <Button variant="outline" size="sm" onClick={handlePreviewPortal} title="Open Digital Customer Portal">
+                <ExternalLink className="w-3.5 h-3.5" /> Open Bill
               </Button>
               <Button
                 variant="ghost"

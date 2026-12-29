@@ -96,20 +96,29 @@ export const CustomerPortalPage: React.FC<CustomerPortalPageProps> = ({ token, o
 
   const handleShare = async () => {
     const shareUrl = window.location.href;
-    if (navigator.share) {
+    const shareText = `${db.settings.shopName} — Digital Invoice ${invoice?.invoiceNumber ?? ''}: ${shareUrl}`;
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
       try {
         await navigator.share({
-          title: `${db.settings.shopName} — Invoice ${invoice?.invoiceNumber}`,
+          title: `${db.settings.shopName} — Invoice ${invoice?.invoiceNumber ?? ''}`,
           text: `Digital jewellery invoice from ${db.settings.shopName}`,
           url: shareUrl,
         });
         return;
       } catch {
-        // User cancelled share
+        // User cancelled share — fall through
       }
     }
-    await navigator.clipboard?.writeText(shareUrl);
-    alert('Secure invoice link copied to clipboard.');
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareUrl);
+        alert('Digital bill link copied! Paste in WhatsApp or SMS to share.');
+        return;
+      }
+    } catch {
+      // Fallback below
+    }
+    window.open(`https://wa.me/?text=${encodeURIComponent(shareText)}`, '_blank', 'noopener,noreferrer');
   };
 
   const handleSaveProfile = (e: React.FormEvent) => {

@@ -30,11 +30,11 @@ export const QrCodeSvg: React.FC<QrCodeSvgProps> = ({
       return;
     }
     QRCode.toDataURL(value, {
-      width: Math.max(360, size * 4),
-      margin: 2,
+      width: Math.max(480, size * 5),
+      margin: 3,
       errorCorrectionLevel: 'M',
       color: {
-        dark: '#0f172a',
+        dark: '#000000',
         light: '#ffffff',
       },
     })

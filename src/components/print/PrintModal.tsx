@@ -240,6 +240,16 @@ export const PrintOverlays: React.FC = () => {
         </div>
       </div>
 
+      {/* Clear warning if printing QR from localhost without a public URL */}
+      {invoice &&
+        !db.settings.publicPortalUrl?.trim() &&
+        typeof window !== 'undefined' &&
+        (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') && (
+          <div className="no-print w-full max-w-[210mm] mb-3 rounded-lg border border-warning/40 bg-warning-soft px-4 py-2 text-xs text-warning">
+            <strong>Phone QR Notice:</strong> You are on <code>localhost</code>, which phones cannot reach. Print from your <strong>Vercel URL</strong> (<code>https://...vercel.app</code>) or set <strong>Settings → Public Portal / LAN URL</strong> so phones open the bill immediately.
+          </div>
+        )}
+
       {/* ====================================================================
           1. AUTHENTIC INDIAN JEWELLERY SHOWROOM — GST TAX INVOICE (A4 / A5)
          ==================================================================== */}
@@ -571,7 +581,7 @@ export const PrintOverlays: React.FC = () => {
                 digitalQrUrl && (
                   <QrCodeSvg
                     value={digitalQrUrl}
-                    size={72}
+                    size={paperSize === 'A5' ? 78 : 96}
                     label="Scan to Save Your Bill Digitally"
                     sublabel="Instant PDF"
                   />

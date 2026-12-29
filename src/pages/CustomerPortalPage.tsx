@@ -25,7 +25,7 @@ interface CustomerPortalPageProps {
 }
 
 export const CustomerPortalPage: React.FC<CustomerPortalPageProps> = ({ token, onExit }) => {
-  const { db, updateCustomer, logQrAccess } = useCrm();
+  const { db, loading, updateCustomer, logQrAccess } = useCrm();
 
   const step = 'verified' as const;
   const [profileSaved, setProfileSaved] = useState(false);
@@ -131,6 +131,14 @@ export const CustomerPortalPage: React.FC<CustomerPortalPageProps> = ({ token, o
     setProfileSaved(true);
     window.setTimeout(() => setProfileSaved(false), 3000);
   };
+
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-canvas text-ink-secondary text-sm">
+        Loading your digital bill from {db.settings.shopName}...
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-canvas text-ink">

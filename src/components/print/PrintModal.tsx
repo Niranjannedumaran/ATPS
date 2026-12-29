@@ -156,8 +156,8 @@ export const PrintOverlays: React.FC = () => {
     }
   };
 
-  // Ensure authentic minimum blank rows inside the ruled table like real showroom bills
-  const invoiceBlankRows = invoice ? Math.max(0, 7 - invoice.items.length) : 0;
+  // Keep compact ruled rows so the entire GST invoice fits cleanly on 1 A4 page
+  const invoiceBlankRows = invoice ? Math.max(0, 4 - invoice.items.length) : 0;
   // Look up linked invoice for Payment Receipt so CGST / SGST / Taxable breakdown shows clearly
   const receiptLinkedInvoice = receipt?.primaryInvoiceId
     ? db.invoices.find((i) => i.id === receipt.primaryInvoiceId)
@@ -275,22 +275,22 @@ export const PrintOverlays: React.FC = () => {
           </div>
 
           {/* Centered Showroom Header flanked by Crest & BIS Hallmark */}
-          <div className="flex items-center justify-between gap-4 px-6 py-4 border-b-[1.5px] border-slate-800">
+          <div className="flex items-center justify-between gap-4 px-5 py-2.5 border-b-[1.5px] border-slate-800">
             <JewelleryCrest />
             <div className="text-center flex-1 space-y-0.5">
-              <h1 className="text-[24px] font-bold tracking-wide text-[#0c3b4e] leading-tight">
+              <h1 className="text-[21px] font-bold tracking-wide text-[#0c3b4e] leading-tight">
                 {invoice.shopSnapshot.shopName}
               </h1>
-              <div className="text-[9.5px] font-bold tracking-[0.22em] uppercase text-slate-700">
+              <div className="text-[9px] font-bold tracking-[0.22em] uppercase text-slate-700">
                 GOLD • SILVER • DIAMOND
               </div>
-              <p className="text-[10.5px] text-slate-700 pt-0.5">{invoice.shopSnapshot.address}</p>
-              <p className="text-[10px] text-slate-600">
+              <p className="text-[10px] text-slate-700">{invoice.shopSnapshot.address}</p>
+              <p className="text-[9.5px] text-slate-600">
                 {db.settings.tagline} · Ph: <strong className="text-slate-800">{invoice.shopSnapshot.phone}</strong>
               </p>
             </div>
             <div className="flex flex-col items-end shrink-0">
-              <BisHallmarkLogo className="w-16 h-14" showLabel={false} />
+              <BisHallmarkLogo className="w-14 h-12" showLabel={false} />
             </div>
           </div>
 
@@ -495,7 +495,7 @@ export const PrintOverlays: React.FC = () => {
                 ))}
                 {/* Authentic vertical blank ruled rows */}
                 {Array.from({ length: invoiceBlankRows }).map((_, idx) => (
-                  <tr key={`blank-${idx}`} className="h-[26px]">
+                  <tr key={`blank-${idx}`} className="h-[20px]">
                     <td className="border-x border-slate-300" />
                     <td className="border-x border-slate-300" />
                     <td className="border-x border-slate-300" />
@@ -565,7 +565,7 @@ export const PrintOverlays: React.FC = () => {
           </div>
 
           {/* Bottom Split: Bank Details | Scan to Pay | Totals Box */}
-          <div className="print-break-avoid grid grid-cols-12 gap-4 px-4 py-3 border-b border-slate-300 items-start">
+          <div className="print-break-avoid grid grid-cols-12 gap-3 px-4 py-2 border-b border-slate-300 items-start">
             <div className="col-span-4 space-y-1 text-[10px] text-slate-700">
               <div className="font-bold text-slate-900 text-[10.5px] mb-1">Bank Details:</div>
               {invoice.shopSnapshot.bankName ? (
@@ -697,9 +697,9 @@ export const PrintOverlays: React.FC = () => {
           </div>
 
           {/* Declaration & Authorised Signatory ONLY (No Customer Signature on GST Invoice per Section 12) */}
-          <div className="print-break-avoid grid grid-cols-12 gap-6 px-5 py-4 items-end">
-            <div className="col-span-8 text-[9px] text-slate-600 leading-relaxed space-y-1">
-              <div className="font-bold text-slate-900 text-[10px]">
+          <div className="print-break-avoid grid grid-cols-12 gap-4 px-5 py-2.5 items-end">
+            <div className="col-span-8 text-[9px] text-slate-600 leading-snug space-y-0.5">
+              <div className="font-bold text-slate-900 text-[9.5px]">
                 Declaration &amp; Legal Terms (E. &amp; O.E.):
               </div>
               <div className="whitespace-pre-line">{db.settings.termsAndConditions}</div>
@@ -709,12 +709,12 @@ export const PrintOverlays: React.FC = () => {
                 {' '}• <em>E. &amp; O.E.</em> (Errors &amp; Omissions Excepted).
               </div>
             </div>
-            <div className="col-span-4 text-right pt-10">
+            <div className="col-span-4 text-right pt-3">
               <div className="inline-block min-w-[175px] text-center">
-                <div className="text-[12px] font-semibold text-[#0c3b4e] pb-1.5 min-h-[22px]">
+                <div className="text-[12px] font-semibold text-[#0c3b4e] pb-1 min-h-[20px]">
                   {cleanAdminName(invoice.responsibleAdminName || invoice.createdBy)}
                 </div>
-                <div className="border-t border-slate-500 pt-1.5 text-[10px] text-slate-800">
+                <div className="border-t border-slate-500 pt-1 text-[10px] text-slate-800">
                   For <strong>{invoice.shopSnapshot.shopName}</strong>
                   <div className="text-[9.5px] font-semibold text-slate-700 mt-0.5">
                     Authorised Signatory

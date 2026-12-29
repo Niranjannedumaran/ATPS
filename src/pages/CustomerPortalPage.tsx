@@ -122,23 +122,18 @@ export const CustomerPortalPage: React.FC<CustomerPortalPageProps> = ({ token })
   const managingAdmin = cleanAdminName(invoice.responsibleAdminName || invoice.createdBy);
 
   return (
-    <div className="min-h-screen bg-slate-100 text-slate-900 print:bg-white">
-      {/* Minimal PDF Action Bar ONLY — zero CRM / Dashboard navigation */}
-      <div className="no-print sticky top-0 z-20 bg-white border-b border-slate-200 px-4 py-2.5 flex items-center justify-between gap-2 shadow-xs">
-        <div className="text-xs sm:text-sm font-semibold text-slate-800 truncate">
-          {invoice.invoiceNumber} — {invoice.shopSnapshot.shopName}
-        </div>
-        <div className="flex items-center gap-2 shrink-0">
-          <Button variant="outline" size="sm" onClick={handleShare}>
-            <Share2 className="w-3.5 h-3.5" /> Share
-          </Button>
-          <Button variant="gold" size="sm" onClick={handlePrint}>
-            <Printer className="w-3.5 h-3.5" /> Save / Print PDF
-          </Button>
-        </div>
+    <div className="min-h-screen bg-slate-200/80 text-slate-900 print:bg-white">
+      {/* Subtle floating PDF action buttons only (hidden on print) — ZERO website chrome */}
+      <div className="no-print fixed bottom-4 right-4 z-20 flex items-center gap-2">
+        <Button variant="outline" size="sm" onClick={handleShare} className="shadow-lg bg-white">
+          <Share2 className="w-3.5 h-3.5" /> Share
+        </Button>
+        <Button variant="gold" size="sm" onClick={handlePrint} className="shadow-lg">
+          <Printer className="w-3.5 h-3.5" /> Download PDF
+        </Button>
       </div>
 
-      {/* Standalone Printable A4 GST Invoice PDF Sheet */}
+      {/* Pure Printable A4 GST Invoice PDF Document */}
       <div className="p-3 sm:p-6 print:p-0 flex justify-center">
         <div className="print-sheet w-full max-w-[210mm] bg-white text-slate-900 border-[1.5px] border-slate-800 shadow-lg font-sans text-[11px] leading-snug">
           {/* Micro top bar */}

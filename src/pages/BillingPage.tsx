@@ -55,6 +55,7 @@ function newBlankItem(defaultGst = 3): ValuationItemInput {
 export const BillingPage: React.FC = () => {
   const {
     db,
+    activeAdmin,
     billingDraft,
     setBillingDraft,
     addCustomer,
@@ -80,7 +81,8 @@ export const BillingPage: React.FC = () => {
   const [orderRef, setOrderRef] = useState(() =>
     `ORD/${db.settings.financialYear}/${String(db.sequences.invoiceSeq + 1).padStart(4, '0')}`
   );
-  const [salespersonName, setSalespersonName] = useState('');
+  // Automatically fill logged-in admin as seller & managing admin
+  const [salespersonName, setSalespersonName] = useState(() => activeAdmin?.displayName || '');
   const [sameAsBilling, setSameAsBilling] = useState(true);
   const [consignee, setConsignee] = useState({
     recipientName: '',
@@ -109,7 +111,7 @@ export const BillingPage: React.FC = () => {
   const [paidNow, setPaidNow] = useState<number>(0);
   const [payMethod, setPayMethod] = useState<PaymentMethod>('cash');
   const [payRef, setPayRef] = useState('');
-  const [responsibleAdminId, setResponsibleAdminId] = useState(''); // NEVER auto-assigned!
+  const [responsibleAdminId, setResponsibleAdminId] = useState(() => activeAdmin?.id || '');
 
   // Quick-Add Customer Modal
   const [quickCustOpen, setQuickCustOpen] = useState(false);
@@ -197,7 +199,8 @@ export const BillingPage: React.FC = () => {
     setCollectNow(false);
     setPaidNow(0);
     setPayRef('');
-    setResponsibleAdminId('');
+    setSalespersonName(activeAdmin?.displayName || '');
+    setResponsibleAdminId(activeAdmin?.id || '');
   };
 
   const handleIssueInvoice = () => {

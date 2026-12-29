@@ -78,6 +78,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     db,
     activeAdmin,
     setActiveAdminId,
+    logout,
     activePage,
     setActivePage,
     globalSearch,
@@ -452,12 +453,24 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                         <div>
                           <div className="font-medium text-ink">{adm.displayName}</div>
                           <div className="text-[10px] text-ink-muted">
-                            {adm.code} · {adm.role.replace('_', ' ')}
+                            @{adm.username} · {adm.role.replace('_', ' ')}
                           </div>
                         </div>
                         {adm.id === activeAdmin.id && <UserCheck className="w-3.5 h-3.5 text-gold" />}
                       </button>
                     ))}
+                    <div className="border-t border-line mt-1 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAdminMenuOpen(false);
+                          logout();
+                        }}
+                        className="w-full text-left rounded-lg px-2.5 py-2 text-xs font-medium text-danger hover:bg-danger-soft cursor-pointer"
+                      >
+                        Sign Out ({activeAdmin.displayName})
+                      </button>
+                    </div>
                   </div>
                 </>
               )}

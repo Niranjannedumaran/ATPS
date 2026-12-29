@@ -27,6 +27,7 @@ export const AdminsPage: React.FC = () => {
   const [form, setForm] = useState<{
     displayName: string;
     username: string;
+    password: string;
     email: string;
     phone: string;
     role: AdminRole;
@@ -35,6 +36,7 @@ export const AdminsPage: React.FC = () => {
   }>({
     displayName: '',
     username: '',
+    password: '',
     email: '',
     phone: '',
     role: 'admin',
@@ -76,6 +78,7 @@ export const AdminsPage: React.FC = () => {
     setForm({
       displayName: adm.displayName,
       username: adm.username,
+      password: adm.password || `${adm.username.toLowerCase()}@123`,
       email: adm.email,
       phone: adm.phone,
       role: adm.role,
@@ -194,10 +197,18 @@ export const AdminsPage: React.FC = () => {
                 onChange={(e) => setForm((f) => ({ ...f, displayName: e.target.value }))}
               />
             </Field>
-            <Field label="Username">
+            <Field label="Admin Login ID (Username)">
               <Input
                 value={form.username}
-                onChange={(e) => setForm((f) => ({ ...f, username: e.target.value }))}
+                onChange={(e) => setForm((f) => ({ ...f, username: e.target.value.toLowerCase() }))}
+              />
+            </Field>
+            <Field label="Login Password">
+              <Input
+                type="text"
+                value={form.password}
+                onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))}
+                placeholder="Set password"
               />
             </Field>
             <Field label="Phone">

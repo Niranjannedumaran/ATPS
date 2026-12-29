@@ -70,6 +70,9 @@ interface BillingDraft {
 interface CrmContextValue {
   db: DatabaseState;
   loading: boolean;
+  isAuthenticated: boolean;
+  login: (username: string, password: string) => { ok: boolean; error?: string };
+  logout: () => void;
   activeAdmin: AdminProfile;
   setActiveAdminId: (adminId: string) => void;
   hasPermission: (perm: PermissionKey) => boolean;
@@ -212,6 +215,7 @@ const CrmContext = createContext<CrmContextValue | null>(null);
 
 const THEME_KEY = 'apts_crm_theme';
 const ACTIVE_ADMIN_KEY = 'apts_crm_active_admin';
+const SESSION_AUTH_KEY = 'apts_crm_session_admin_id';
 
 function recalculateInvoicesWithReceipts(
   invoices: Invoice[],
@@ -252,7 +256,10 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [db, setDb] = useState<DatabaseState>(() => createInitialEmptyDatabase());
   const [loading, setLoading] = useState(true);
   const [activeAdminId, setActiveAdminIdState] = useState<string>(
-    () => localStorage.getItem(ACTIVE_ADMIN_KEY) || 'admin-01'
+    () => sessionStorage.getItem(SESSION_AUTH_KEY) || localStorage.getItem(ACTIVE_ADMIN_KEY) || 'admin-01'
+  );
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() =>
+    Boolean(sessionStorage.getItem(SESSION_AUTH_KEY))
   );
   const [activePage, setActivePage] = useState<NavPage>('dashboard');
   const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
@@ -426,6 +433,37 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const setActiveAdminId = useCallback((id: string) => {
     setActiveAdminIdState(id);
     localStorage.setItem(ACTIVE_ADMIN_KEY, id);
+    sessionStorage.setItem(SESSION_AUTH_KEY, id);
+  }, []);
+
+  const login = useCallback((username: string, password: string) => {
+    const u = username.trim().toLowerCase();
+    const p = password;
+    if (!u || !p) {
+      return { ok: false, error: 'Please enter both Admin ID and password.' };
+    }
+    const admin = dbRef.current.admins.find(
+      (a) =>
+        a.isActive &&
+        (a.username.toLowerCase() === u || a.displayName.toLowerCase() === u || a.code.toLowerCase() === u)
+    );
+    if (!admin) {
+      return { ok: false, error: 'Admin ID not found or inactive.' };
+    }
+    const expected = admin.password || `${admin.username.toLowerCase()}@123`;
+    if (p !== expected) {
+      return { ok: false, error: 'Incorrect password.' };
+    }
+    setActiveAdminIdState(admin.id);
+    setIsAuthenticated(true);
+    sessionStorage.setItem(SESSION_AUTH_KEY, admin.id);
+    localStorage.setItem(ACTIVE_ADMIN_KEY, admin.id);
+    return { ok: true };
+  }, []);
+
+  const logout = useCallback(() => {
+    setIsAuthenticated(false);
+    sessionStorage.removeItem(SESSION_AUTH_KEY);
   }, []);
 
   const hasPermission = useCallback(
@@ -1752,6 +1790,9 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const value: CrmContextValue = {
     db,
     loading,
+    isAuthenticated,
+    login,
+    logout,
     activeAdmin,
     setActiveAdminId,
     hasPermission,

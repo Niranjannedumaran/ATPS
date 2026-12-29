@@ -4,6 +4,7 @@ import { CrmProvider, useCrm } from '@/context/CrmContext';
 import { AppShell } from '@/components/layout/AppShell';
 import { PrintOverlays } from '@/components/print/PrintModal';
 import { CustomerPortalPage } from '@/pages/CustomerPortalPage';
+import { LoginPage } from '@/pages/LoginPage';
 import { DashboardPage } from '@/pages/DashboardPage';
 import { CustomersPage } from '@/pages/CustomersPage';
 import { CustomerDetailPage } from '@/pages/CustomerDetailPage';
@@ -21,7 +22,7 @@ import { AuditLogsPage } from '@/pages/AuditLogsPage';
 import { SettingsPage } from '@/pages/SettingsPage';
 
 const PageRouter: React.FC = () => {
-  const { activePage, loading, printInvoiceId, printReceiptId } = useCrm();
+  const { activePage, loading, isAuthenticated, printInvoiceId, printReceiptId } = useCrm();
   const hasPrintOverlay = Boolean(printInvoiceId || printReceiptId);
   const [portalToken, setPortalToken] = useState<string | null>(() => {
     const match = window.location.hash.match(/^#\/portal\/(.+)$/);
@@ -45,6 +46,7 @@ const PageRouter: React.FC = () => {
     );
   }
 
+  // Public standalone PDF view for customers scanning QR (NO login, NO dashboard)
   if (portalToken) {
     return (
       <CustomerPortalPage
@@ -55,6 +57,11 @@ const PageRouter: React.FC = () => {
         }}
       />
     );
+  }
+
+  // Require Admin ID & Password login for CRM access
+  if (!isAuthenticated) {
+    return <LoginPage />;
   }
 
   const renderPage = () => {

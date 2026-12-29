@@ -41,9 +41,19 @@ export async function loadDatabaseState(): Promise<DatabaseState> {
             'Admin 03': { displayName: 'Wife', username: 'wife' },
             'Admin 04': { displayName: 'Jeeva', username: 'jeeva' },
           };
+          const defaultPwMap: Record<string, string> = {
+            father: 'father@123',
+            rishi: 'rishi@123',
+            wife: 'wife@123',
+            jeeva: 'jeeva@123',
+          };
           const migratedAdmins = result.admins.map((a) => {
             const match = nameMap[a.displayName];
-            return match ? { ...a, displayName: match.displayName, username: match.username } : a;
+            const base = match ? { ...a, displayName: match.displayName, username: match.username } : a;
+            return {
+              ...base,
+              password: base.password || defaultPwMap[base.username.toLowerCase()] || `${base.username.toLowerCase()}@123`,
+            };
           });
           const migratedSettings = {
             ...result.settings,

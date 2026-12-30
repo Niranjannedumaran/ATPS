@@ -131,6 +131,10 @@ export interface Customer {
   pan?: string;
   category: CustomerCategory;
   ratingStatus?: string; // e.g., Excellent, Good (legacy Contact Diary)
+  /** Admin-assigned loyalty stars 1–5; 0/undefined = not rated. */
+  loyaltyStars?: number;
+  /** Admin-assigned behaviour/payment-conduct stars 1–5; 0/undefined = not rated. */
+  behaviourStars?: number;
   notes?: string;
   /** Independent per-customer item reference counter (e.g., APTS-005, APTS-006) */
   itemSequence?: number;
@@ -163,7 +167,9 @@ export interface CustomerActivity {
     | 'invoice_cancelled'
     | 'receipt_created'
     | 'receipt_cancelled'
+    | 'advance_adjusted'
     | 'note_added'
+    | 'rating_updated'
     | 'exchange';
   title: string;
   description: string;
@@ -478,8 +484,11 @@ export interface Receipt {
   /** 3. Physical payment handler (configurable master: Father, Rishi, Jeeva, Wife). Snapshot. */
   paymentHandlerId?: string;
   paymentHandlerName?: string;
-  /** Snapshotted customer/invoice balance before and after this receipt */
+  /** Total amount actually allocated against invoices (may be < amountReceived for advances). */
+  allocatedAmount?: number;
+  /** Snapshotted customer total outstanding before this receipt */
   previousBalance?: number;
+  /** Customer total invoice outstanding after allocating this receipt */
   remainingBalance?: number;
   status: 'valid' | 'cancelled';
   cancellationReason?: string;

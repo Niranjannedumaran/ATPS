@@ -194,3 +194,22 @@ describe('per-customer document numbering', () => {
     expect(normalized.customers[0].documentSequences?.estimate).toBe(0);
   });
 });
+
+describe('GST 16-char number safety with long prefixes', () => {
+  it('never truncates the sequence and keeps consecutive numbers unique', () => {
+    const a = formatCustomerDocumentNumber('TAXINVOICE', 'APTS-01', 1000);
+    const b = formatCustomerDocumentNumber('TAXINVOICE', 'APTS-01', 1001);
+    expect(a.length).toBeLessThanOrEqual(16);
+    expect(b.length).toBeLessThanOrEqual(16);
+    expect(a).not.toBe(b);
+    // Full sequence digits survive.
+    expect(a.endsWith('1000')).toBe(true);
+    expect(b.endsWith('1001')).toBe(true);
+  });
+
+  it('keeps normal numbers readable and within 16 chars', () => {
+    const normal = formatCustomerDocumentNumber('INV', 'APTS-01', 1);
+    expect(normal).toBe('INV/APTS-01/001');
+    expect(normal.length).toBeLessThanOrEqual(16);
+  });
+});

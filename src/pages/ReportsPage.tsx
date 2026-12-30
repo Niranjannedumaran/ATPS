@@ -314,8 +314,9 @@ export const ReportsPage: React.FC = () => {
   );
 
   const exportCurrent = () => {
+    let exported = false;
     if (tab === 'sales') {
-      exportToCsv(
+      exported = exportToCsv(
         'apts-sales-report.csv',
         filteredInvoices.map((i) => ({
           invoiceNumber: i.invoiceNumber,
@@ -330,15 +331,15 @@ export const ReportsPage: React.FC = () => {
         }))
       );
     } else if (tab === 'metal') {
-      exportToCsv('apts-metal-sales-report.csv', metalPurityReport.metals);
+      exported = exportToCsv('apts-metal-sales-report.csv', metalPurityReport.metals);
     } else if (tab === 'outstanding') {
-      exportToCsv('apts-customer-outstanding-report.csv', outstandingReport);
+      exported = exportToCsv('apts-customer-outstanding-report.csv', outstandingReport);
     } else if (tab === 'gst') {
-      exportToCsv('apts-gst-hsn-report.csv', hsnSummary);
+      exported = exportToCsv('apts-gst-hsn-report.csv', hsnSummary);
     } else if (tab === 'admins') {
-      exportToCsv('apts-admin-report.csv', adminReport);
+      exported = exportToCsv('apts-admin-report.csv', adminReport);
     } else {
-      exportToCsv(
+      exported = exportToCsv(
         'apts-collections-report.csv',
         filteredReceipts.map((r) => ({
           receiptNumber: r.receiptNumber,
@@ -351,7 +352,8 @@ export const ReportsPage: React.FC = () => {
         }))
       );
     }
-    toast.success('Report exported to CSV.');
+    if (exported) toast.success('Report exported to CSV.');
+    else toast.error('Nothing to export for the current filters.');
   };
 
   return (
@@ -396,11 +398,29 @@ export const ReportsPage: React.FC = () => {
               </button>
             ))}
           </div>
-          <div className="flex items-center gap-2 text-xs">
-            <Input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} className="h-8 text-xs w-36" />
-            <span className="text-ink-muted">to</span>
-            <Input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} className="h-8 text-xs w-36" />
-          </div>
+          {tab === 'outstanding' ? (
+            <span className="text-[11px] text-ink-muted font-medium">
+              Balances are live as of today (date range applies to sales &amp; collections only).
+            </span>
+          ) : (
+            <div className="flex items-center gap-2 text-xs">
+              <Input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} className="h-8 text-xs w-36" aria-label="From date" />
+              <span className="text-ink-muted">to</span>
+              <Input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} className="h-8 text-xs w-36" aria-label="To date" />
+              {(fromDate || toDate) && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setFromDate('');
+                    setToDate('');
+                  }}
+                >
+                  Clear
+                </Button>
+              )}
+            </div>
+          )}
         </div>
 
         {tab === 'sales' && (
@@ -629,9 +649,9 @@ export const ReportsPage: React.FC = () => {
                                 variant="outline"
                                 size="sm"
                                 onClick={() => setSettleTarget({ customerId: c.customerId })}
-                                title="Clear Outstanding"
+                                title="Settle Outstanding (full or partial)"
                               >
-                                <BadgeCheck className="w-3.5 h-3.5 text-success" /> Clear
+                                <BadgeCheck className="w-3.5 h-3.5 text-success" /> Settle
                               </Button>
                             )}
                           </td>

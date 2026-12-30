@@ -98,8 +98,8 @@ export function exportToCsv<T extends Record<string, unknown>>(
   filename: string,
   rows: T[],
   headers?: { key: keyof T; label: string }[]
-): void {
-  if (rows.length === 0) return;
+): boolean {
+  if (rows.length === 0) return false;
   const cols =
     headers ??
     (Object.keys(rows[0]) as Array<keyof T>).map((k) => ({
@@ -107,7 +107,13 @@ export function exportToCsv<T extends Record<string, unknown>>(
       label: String(k),
     }));
   const escapeCell = (val: unknown) => {
-    const str = val === null || val === undefined ? '' : String(val);
+    let str = val === null || val === undefined ? '' : String(val);
+    // CSV/Excel formula-injection hardening: neutralize text that starts with a
+    // formula trigger (= + - @ tab CR) unless it is a plain negative number.
+    const looksNumeric = /^-?\d{1,3}(,\d{3})*(\.\d+)?$|^-?\d+(\.\d+)?$/.test(str.trim());
+    if (/^[=+\-@\t\r]/.test(str) && !looksNumeric) {
+      str = `'${str}`;
+    }
     if (/[",\n\r]/.test(str)) {
       return `"${str.replace(/"/g, '""')}"`;
     }
@@ -118,4 +124,5 @@ export function exportToCsv<T extends Record<string, unknown>>(
     ...rows.map((row) => cols.map((c) => escapeCell(row[c.key])).join(',')),
   ];
   downloadFile(filename, lines.join('\r\n'), 'text/csv;charset=utf-8;');
+  return true;
 }

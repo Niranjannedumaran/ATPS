@@ -268,6 +268,14 @@ export const BillingPage: React.FC = () => {
       toast.error('Initial payment amount must be a valid non-negative number.');
       return;
     }
+    if (collectNow && paidNow > valuation.grandTotal + 0.001) {
+      toast.error(
+        `Amount paid (${formatINR(paidNow)}) exceeds the invoice total (${formatINR(
+          valuation.grandTotal
+        )}). Reduce it, or record the excess as an advance from Receipts.`
+      );
+      return;
+    }
     if (collectNow && paidNow > 0 && !responsibleAdminId) {
       toast.error('Please manually select Responsible Admin (Admin 01–04) for the payment receipt.');
       return;

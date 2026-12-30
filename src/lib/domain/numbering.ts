@@ -187,24 +187,38 @@ export function formatCustomerDocumentNumber(
   const safePrefix = sanitizePrefix(prefix, 'DOC');
   const code = sanitizeCode(customerCode);
   const seq = asCount(sequence) || 1;
+  const seqStr = String(seq);
+  const seqPadded = seqStr.padStart(DEFAULT_SEQUENCE_PADDING, '0');
 
-  const padded = `${safePrefix}/${code}/${String(seq).padStart(DEFAULT_SEQUENCE_PADDING, '0')}`;
-  if (padded.length <= maxLength) return padded;
-
-  const unpadded = `${safePrefix}/${code}/${seq}`;
-  if (unpadded.length <= maxLength) return unpadded;
+  // Try progressively more compact forms. The full sequence segment is NEVER
+  // truncated: slicing through it would make different sequences collapse to
+  // the same GST number and defeat the collision-retry loop.
+  const candidates: string[] = [
+    `${safePrefix}/${code}/${seqPadded}`,
+    `${safePrefix}/${code}/${seqStr}`,
+  ];
 
   // Keep uniqueness by reducing the customer code to its numeric tail first.
   const digits = /(\d+)$/.exec(code)?.[1];
-  if (digits) {
-    const compact = `${safePrefix}/${digits}/${seq}`;
-    if (compact.length <= maxLength) return compact;
+  if (digits) candidates.push(`${safePrefix}/${digits}/${seqStr}`);
+
+  const codeBudget = maxLength - safePrefix.length - seqStr.length - 2; // two '/'
+  if (codeBudget >= 1) {
+    candidates.push(`${safePrefix}/${code.slice(-codeBudget)}/${seqStr}`);
   }
 
-  const overhead = safePrefix.length + String(seq).length + 2; // two '/'
-  const allowedCodeLength = Math.max(1, maxLength - overhead);
-  const shortenedCode = code.slice(-allowedCodeLength);
-  return `${safePrefix}/${shortenedCode}/${seq}`.slice(0, maxLength);
+  for (const candidate of candidates) {
+    if (candidate.length <= maxLength) return candidate;
+  }
+
+  // Last resort: shorten the prefix and code tail while preserving the full
+  // sequence so numbers stay unique.
+  const codeTail = digits ?? code;
+  const prefixBudget = Math.max(1, maxLength - codeTail.length - seqStr.length - 2);
+  const shortPrefix = safePrefix.slice(0, prefixBudget);
+  const finalCodeBudget = Math.max(1, maxLength - shortPrefix.length - seqStr.length - 2);
+  const shortCode = codeTail.slice(-finalCodeBudget);
+  return `${shortPrefix}/${shortCode}/${seqStr}`;
 }
 
 export function formatCustomerItemRef(

@@ -77,8 +77,8 @@ export const ReceiptsPage: React.FC = () => {
       if (!query) return true;
       return (
         r.receiptNumber.toLowerCase().includes(query) ||
-        r.customerName.toLowerCase().includes(query) ||
-        r.responsibleAdminName.toLowerCase().includes(query) ||
+        (r.customerName ?? '').toLowerCase().includes(query) ||
+        (r.responsibleAdminName ?? '').toLowerCase().includes(query) ||
         (r.primaryInvoiceNumber ?? '').toLowerCase().includes(query)
       );
     });

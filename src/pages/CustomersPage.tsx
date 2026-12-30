@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Plus, Search, Download, User, Archive, RotateCcw, Eye, BadgeCheck } from 'lucide-react';
+import { Plus, Search, Download, User, Archive, RotateCcw, Eye, BadgeCheck, Star } from 'lucide-react';
 import { useCrm } from '@/context/CrmContext';
 import { useToast } from '@/context/ToastContext';
 import {
@@ -18,9 +18,18 @@ import { INDIAN_STATES, isValidGSTIN, isValidPAN } from '@/lib/domain/gst';
 import { formatINR } from '@/lib/domain/money';
 import { exportToCsv, formatDateIN } from '@/lib/utils';
 import { SettleOutstandingModal } from '@/components/customers/SettleOutstandingModal';
+import { StarRating } from '@/components/customers/StarRating';
+import {
+  customerQualityRank,
+  customerQualityTier,
+  QUALITY_TIER_LABEL,
+} from '@/lib/domain/customerRatings';
 import type { Customer, CustomerCategory } from '@/types/models';
 
 const CATEGORIES: CustomerCategory[] = ['Regular', 'New', 'Premium', 'Wholesale', 'Business', 'Inactive'];
+
+type SortKey = 'recent' | 'name' | 'outstanding' | 'lifetime' | 'quality';
+type QualityFilter = 'ALL' | 'rated' | 'unrated' | 'top' | 'good' | 'watch';
 
 export const CustomersPage: React.FC = () => {
   const { db, globalSearch, addCustomer, updateCustomer, archiveCustomer, openCustomerDetail } = useCrm();
@@ -28,6 +37,8 @@ export const CustomersPage: React.FC = () => {
 
   const [localSearch, setLocalSearch] = useState('');
   const [catFilter, setCatFilter] = useState<string>('ALL');
+  const [qualityFilter, setQualityFilter] = useState<QualityFilter>('ALL');
+  const [sortKey, setSortKey] = useState<SortKey>('recent');
   const [showArchived, setShowArchived] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Customer | null>(null);
@@ -50,6 +61,8 @@ export const CustomersPage: React.FC = () => {
     pan: '',
     category: 'Regular' as CustomerCategory,
     ratingStatus: 'Good',
+    loyaltyStars: 0,
+    behaviourStars: 0,
     notes: '',
   });
 
@@ -68,10 +81,29 @@ export const CustomersPage: React.FC = () => {
 
   const query = (localSearch || globalSearch).trim().toLowerCase();
   const filtered = useMemo(() => {
-    return db.customers.filter((c) => {
+    const matchesQuality = (c: Customer): boolean => {
+      const tier = customerQualityTier(c);
+      switch (qualityFilter) {
+        case 'rated':
+          return tier !== 'unrated';
+        case 'unrated':
+          return tier === 'unrated';
+        case 'top':
+          return tier === 'excellent';
+        case 'good':
+          return tier === 'good' || tier === 'excellent';
+        case 'watch':
+          return tier === 'poor' || tier === 'fair';
+        default:
+          return true;
+      }
+    };
+
+    const list = db.customers.filter((c) => {
       if (!showArchived && c.archived) return false;
       if (showArchived && !c.archived) return false;
       if (catFilter !== 'ALL' && c.category !== catFilter) return false;
+      if (!matchesQuality(c)) return false;
       if (!query) return true;
       return (
         c.fullName.toLowerCase().includes(query) ||
@@ -87,7 +119,26 @@ export const CustomersPage: React.FC = () => {
         (c.city ?? '').toLowerCase().includes(query)
       );
     });
-  }, [db.customers, query, catFilter, showArchived]);
+
+    const stats = customerStats;
+    const sorted = [...list];
+    sorted.sort((a, b) => {
+      switch (sortKey) {
+        case 'name':
+          return a.fullName.localeCompare(b.fullName);
+        case 'outstanding':
+          return (stats.get(b.id)?.outstanding ?? 0) - (stats.get(a.id)?.outstanding ?? 0);
+        case 'lifetime':
+          return (stats.get(b.id)?.lifetime ?? 0) - (stats.get(a.id)?.lifetime ?? 0);
+        case 'quality':
+          return customerQualityRank(b) - customerQualityRank(a);
+        case 'recent':
+        default:
+          return b.createdAt.localeCompare(a.createdAt);
+      }
+    });
+    return sorted;
+  }, [db.customers, query, catFilter, qualityFilter, sortKey, showArchived, customerStats]);
 
   const openCreate = () => {
     setEditing(null);
@@ -108,6 +159,8 @@ export const CustomersPage: React.FC = () => {
       pan: '',
       category: 'Regular',
       ratingStatus: 'Good',
+      loyaltyStars: 0,
+      behaviourStars: 0,
       notes: '',
     });
     setModalOpen(true);
@@ -132,6 +185,8 @@ export const CustomersPage: React.FC = () => {
       pan: c.pan ?? '',
       category: c.category,
       ratingStatus: c.ratingStatus ?? '',
+      loyaltyStars: c.loyaltyStars ?? 0,
+      behaviourStars: c.behaviourStars ?? 0,
       notes: c.notes ?? '',
     });
     setModalOpen(true);
@@ -172,7 +227,7 @@ export const CustomersPage: React.FC = () => {
   };
 
   const handleExport = () => {
-    exportToCsv(
+    const exported = exportToCsv(
       `apts-customers-${new Date().toISOString().slice(0, 10)}.csv`,
       filtered.map((c) => ({
         customerCode: c.customerCode,
@@ -180,6 +235,9 @@ export const CustomersPage: React.FC = () => {
         phone: c.phone,
         fathersName: c.fathersName ?? '',
         category: c.category,
+        qualityTier: QUALITY_TIER_LABEL[customerQualityTier(c)],
+        loyaltyStars: c.loyaltyStars ?? 0,
+        behaviourStars: c.behaviourStars ?? 0,
         city: c.city ?? '',
         gstin: c.gstin ?? '',
         pan: c.pan ?? '',
@@ -187,7 +245,8 @@ export const CustomersPage: React.FC = () => {
         outstanding: customerStats.get(c.id)?.outstanding ?? 0,
       }))
     );
-    toast.success('Exported customer list to CSV.');
+    if (exported) toast.success('Exported customer list to CSV.');
+    else toast.error('No customers to export.');
   };
 
   return (
@@ -220,13 +279,38 @@ export const CustomersPage: React.FC = () => {
               className="pl-9"
             />
           </div>
-          <Select value={catFilter} onChange={(e) => setCatFilter(e.target.value)} className="sm:w-44">
+          <Select value={catFilter} onChange={(e) => setCatFilter(e.target.value)} className="sm:w-40">
             <option value="ALL">All Categories</option>
             {CATEGORIES.map((c) => (
               <option key={c} value={c}>
                 {c}
               </option>
             ))}
+          </Select>
+          <Select
+            value={qualityFilter}
+            onChange={(e) => setQualityFilter(e.target.value as QualityFilter)}
+            className="sm:w-44"
+            title="Filter by admin quality rating"
+          >
+            <option value="ALL">All Quality Ratings</option>
+            <option value="top">VIP / Excellent (4.5+)</option>
+            <option value="good">Good &amp; VIP (3.5+)</option>
+            <option value="watch">Average / Needs Attention</option>
+            <option value="rated">Rated Only</option>
+            <option value="unrated">Unrated Only</option>
+          </Select>
+          <Select
+            value={sortKey}
+            onChange={(e) => setSortKey(e.target.value as SortKey)}
+            className="sm:w-44"
+            title="Sort customers"
+          >
+            <option value="recent">Sort: Newest First</option>
+            <option value="name">Sort: Name A–Z</option>
+            <option value="quality">Sort: Quality Stars</option>
+            <option value="lifetime">Sort: Lifetime Spend</option>
+            <option value="outstanding">Sort: Outstanding</option>
           </Select>
           <Button
             variant={showArchived ? 'secondary' : 'outline'}
@@ -259,6 +343,7 @@ export const CustomersPage: React.FC = () => {
                   <th className="px-4 py-2.5">Phone</th>
                   <th className="px-4 py-2.5">Father’s Name</th>
                   <th className="px-4 py-2.5">Category</th>
+                  <th className="px-4 py-2.5">Quality Rating</th>
                   <th className="px-4 py-2.5 text-right">Lifetime Spend</th>
                   <th className="px-4 py-2.5 text-right">Outstanding</th>
                   <th className="px-4 py-2.5">Registered</th>
@@ -287,6 +372,21 @@ export const CustomersPage: React.FC = () => {
                       <td className="px-4 py-2.5">
                         <Badge tone={c.category === 'Premium' ? 'gold' : 'neutral'}>{c.category}</Badge>
                       </td>
+                      <td className="px-4 py-2.5">
+                        <div
+                          className="flex flex-col gap-0.5"
+                          title={`Loyalty: ${c.loyaltyStars ?? 0}/5 · Behaviour: ${c.behaviourStars ?? 0}/5 · ${QUALITY_TIER_LABEL[customerQualityTier(c)]}`}
+                        >
+                          <span className="inline-flex items-center gap-1">
+                            <Star className="w-2.5 h-2.5 text-amber-500 fill-amber-400" />
+                            <StarRating value={c.loyaltyStars} size="xs" />
+                          </span>
+                          <span className="inline-flex items-center gap-1">
+                            <Star className="w-2.5 h-2.5 text-sky-600 fill-sky-400" />
+                            <StarRating value={c.behaviourStars} size="xs" />
+                          </span>
+                        </div>
+                      </td>
                       <td className="px-4 py-2.5 text-right font-medium tabular-nums">
                         {formatINR(st.lifetime, { decimals: 0 })}
                       </td>
@@ -311,10 +411,10 @@ export const CustomersPage: React.FC = () => {
                               variant="outline"
                               size="sm"
                               onClick={() => setSettleCustomerId(c.id)}
-                              title="Clear Outstanding"
+                              title="Settle Outstanding (full or partial)"
                             >
                               <BadgeCheck className="w-3.5 h-3.5 text-success" />
-                              Clear
+                              Settle
                             </Button>
                           )}
                           <Button
@@ -442,6 +542,34 @@ export const CustomersPage: React.FC = () => {
                 <option value="Good">Good</option>
                 <option value="Normal">Normal</option>
               </Select>
+            </Field>
+            <Field
+              label="Loyalty Stars"
+              hint="Repeat business & long-term trust. Click the lit star again to clear."
+            >
+              <div className="flex h-9 items-center gap-2 rounded-lg border border-line-strong bg-surface px-3">
+                <StarRating
+                  value={form.loyaltyStars}
+                  editable
+                  size="md"
+                  showValue
+                  onChange={(v) => setForm((f) => ({ ...f, loyaltyStars: v }))}
+                />
+              </div>
+            </Field>
+            <Field
+              label="Behaviour Stars"
+              hint="Conduct, cooperation & payment discipline."
+            >
+              <div className="flex h-9 items-center gap-2 rounded-lg border border-line-strong bg-surface px-3">
+                <StarRating
+                  value={form.behaviourStars}
+                  editable
+                  size="md"
+                  showValue
+                  onChange={(v) => setForm((f) => ({ ...f, behaviourStars: v }))}
+                />
+              </div>
             </Field>
             <Field label="GSTIN (Optional)">
               <Input

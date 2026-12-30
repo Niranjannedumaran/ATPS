@@ -394,6 +394,24 @@ export function calculateDocumentValuation(params: {
       item.discount < 0
     ) {
       validationErrors.push(`${label}: Charges and discount must be valid non-negative numbers.`);
+    } else {
+      // A discount larger than the line's metal + wastage + labour + charges
+      // would print/report an inflated discount even though the line is floored
+      // to zero, so reject it explicitly.
+      const grossBeforeDiscountPaise = addPaise(
+        res.goldValuePaise,
+        res.wastagePaise,
+        res.labourPaise,
+        res.stoneChargesPaise,
+        res.otherChargesPaise
+      );
+      if (res.discountPaise > grossBeforeDiscountPaise) {
+        validationErrors.push(
+          `${label}: Discount ${fromPaise(res.discountPaise)} cannot exceed the item value ${fromPaise(
+            grossBeforeDiscountPaise
+          )}.`
+        );
+      }
     }
     if (
       !Number.isFinite(item.gstRatePercent) ||

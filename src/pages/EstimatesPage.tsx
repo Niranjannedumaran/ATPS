@@ -272,18 +272,29 @@ export const EstimatesPage: React.FC = () => {
                               }))
                             );
                             setInvoiceDiscount(est.invoiceDiscount);
+                            setValidUntil(est.validUntil ?? '');
                             setNotes(est.notes ?? '');
                             setBuilderOpen(true);
                           }}
-                          title="Duplicate"
+                          title="Duplicate as new estimate"
                         >
                           <Copy className="w-3.5 h-3.5" />
                         </Button>
-                        {est.status !== 'converted' && (
-                          <Button variant="gold" size="sm" onClick={() => handleConvert(est.id)}>
-                            <ArrowRightCircle className="w-3.5 h-3.5" /> Move to Invoice
-                          </Button>
-                        )}
+                        {est.status !== 'converted' &&
+                          (est.status === 'rejected' || est.status === 'expired' ? (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              disabled
+                              title={`A ${est.status} estimate cannot be converted. Reopen it by changing its status first.`}
+                            >
+                              <ArrowRightCircle className="w-3.5 h-3.5" /> Move to Invoice
+                            </Button>
+                          ) : (
+                            <Button variant="gold" size="sm" onClick={() => handleConvert(est.id)}>
+                              <ArrowRightCircle className="w-3.5 h-3.5" /> Move to Invoice
+                            </Button>
+                          ))}
                       </div>
                     </td>
                   </tr>

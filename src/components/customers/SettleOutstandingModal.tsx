@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { BadgeCheck, Wallet } from 'lucide-react';
+import { BadgeCheck, Wallet, Info } from 'lucide-react';
 import { useCrm } from '@/context/CrmContext';
 import { useToast } from '@/context/ToastContext';
 import {
@@ -12,8 +12,12 @@ import {
   Textarea,
 } from '@/components/ui/Primitives';
 import { formatINR } from '@/lib/domain/money';
-import { formatDateIN, todayISO } from '@/lib/utils';
-import type { PaymentMethod } from '@/lib/domain/payments';
+import { formatDateIN, parseNumberInput, todayISO } from '@/lib/utils';
+import {
+  computeSettlementAllocations,
+  type PaymentMethod,
+  type SettlementPlan,
+} from '@/lib/domain/payments';
 
 const SETTLE_METHODS: { value: Exclude<PaymentMethod, 'split'>; label: string }[] = [
   { value: 'cash', label: 'Cash' },
@@ -24,11 +28,13 @@ const SETTLE_METHODS: { value: Exclude<PaymentMethod, 'split'>; label: string }[
   { value: 'other', label: 'Other' },
 ];
 
+type SettleMode = 'full' | 'partial';
+
 interface SettleOutstandingModalProps {
   open: boolean;
   onClose: () => void;
   customerId: string | null;
-  /** When provided, only this invoice is settled; otherwise all open invoices are cleared. */
+  /** When provided, only this invoice is settled; otherwise all open invoices are targeted. */
   invoiceId?: string;
 }
 
@@ -41,6 +47,8 @@ export const SettleOutstandingModal: React.FC<SettleOutstandingModalProps> = ({
   const { db, settleOutstanding } = useCrm();
   const toast = useToast();
 
+  const [mode, setMode] = useState<SettleMode>('full');
+  const [amountInput, setAmountInput] = useState('');
   const [receiptDate, setReceiptDate] = useState(todayISO());
   const [paymentMethod, setPaymentMethod] = useState<Exclude<PaymentMethod, 'split'>>('cash');
   const [transactionRef, setTransactionRef] = useState('');
@@ -67,7 +75,37 @@ export const SettleOutstandingModal: React.FC<SettleOutstandingModalProps> = ({
     [openInvoices]
   );
 
+  // Live allocation plan. In full mode amount is omitted; in partial mode the
+  // raw input is parsed so blank/invalid states can be surfaced without forcing 0.
+  const parsedPartialAmount = useMemo(() => {
+    if (mode !== 'partial') return undefined;
+    if (amountInput.trim() === '') return undefined;
+    return parseNumberInput(amountInput);
+  }, [mode, amountInput]);
+
+  const plan: SettlementPlan | { error: string } | null = useMemo(() => {
+    if (!customerId || openInvoices.length === 0) return null;
+    if (mode === 'full') {
+      return computeSettlementAllocations(db.invoices, customerId, invoiceId);
+    }
+    if (amountInput.trim() === '') return null;
+    if (parsedPartialAmount === undefined || Number.isNaN(parsedPartialAmount)) {
+      return { error: 'Enter a valid amount.' };
+    }
+    return computeSettlementAllocations(
+      db.invoices,
+      customerId,
+      invoiceId,
+      parsedPartialAmount
+    );
+  }, [db.invoices, customerId, invoiceId, mode, amountInput, parsedPartialAmount, openInvoices.length]);
+
+  const planError = plan && 'error' in plan ? plan.error : null;
+  const validPlan = plan && !('error' in plan) ? plan : null;
+
   const resetForm = () => {
+    setMode('full');
+    setAmountInput('');
     setReceiptDate(todayISO());
     setPaymentMethod('cash');
     setTransactionRef('');
@@ -80,6 +118,7 @@ export const SettleOutstandingModal: React.FC<SettleOutstandingModalProps> = ({
 
   useEffect(() => {
     if (open) resetForm();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, customerId, invoiceId]);
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -92,10 +131,34 @@ export const SettleOutstandingModal: React.FC<SettleOutstandingModalProps> = ({
       toast.error('Please manually select a Responsible Administrator (Admin 01–04).');
       return;
     }
+
+    let amount: number | undefined;
+    if (mode === 'partial') {
+      if (amountInput.trim() === '') {
+        toast.error('Enter the partial payment amount, or switch to Full settlement.');
+        return;
+      }
+      const parsed = parseNumberInput(amountInput);
+      if (Number.isNaN(parsed) || !Number.isFinite(parsed)) {
+        toast.error('Payment amount must be a valid number.');
+        return;
+      }
+      if (parsed <= 0) {
+        toast.error('Payment amount must be greater than zero.');
+        return;
+      }
+      if (parsed > totalOutstanding + 0.001) {
+        toast.error(`Amount cannot exceed outstanding ${formatINR(totalOutstanding)}.`);
+        return;
+      }
+      amount = parsed;
+    }
+
     setSubmitting(true);
     const res = settleOutstanding({
       customerId,
       invoiceId,
+      amount,
       receiptDate,
       paymentMethod,
       transactionRef,
@@ -105,25 +168,38 @@ export const SettleOutstandingModal: React.FC<SettleOutstandingModalProps> = ({
     });
     setSubmitting(false);
     if (!res.ok) {
-      toast.error(res.error || 'Could not clear outstanding balance.');
+      toast.error(res.error || 'Could not record the settlement.');
       return;
     }
-    toast.success(
-      `Cleared ${formatINR(res.settledAmount ?? totalOutstanding)} outstanding across ${res.invoiceCount ?? openInvoices.length} invoice(s). Receipt ${res.receipt?.receiptNumber}.`
-    );
+    if (res.isFullSettlement) {
+      toast.success(
+        `Cleared ${formatINR(res.settledAmount ?? totalOutstanding)} across ${res.invoiceCount ?? openInvoices.length} invoice(s). Receipt ${res.receipt?.receiptNumber}.`
+      );
+    } else {
+      toast.success(
+        `Partial payment ${formatINR(res.settledAmount ?? 0)} allocated to ${res.invoiceCount ?? 0} invoice(s); ${formatINR(res.remainingOutstanding ?? 0)} still due. Receipt ${res.receipt?.receiptNumber}.`
+      );
+    }
     onClose();
   };
+
+  const submitLabel =
+    mode === 'full'
+      ? `Clear ${formatINR(totalOutstanding)}`
+      : validPlan
+      ? `Record ${formatINR(validPlan.totalAmount)}`
+      : 'Record Partial Payment';
 
   return (
     <Modal
       open={open}
       onClose={onClose}
-      title={invoiceId ? 'Settle Invoice Balance' : 'Clear Customer Outstanding'}
-      subtitle="Records a full audited receipt allocated against every open invoice balance."
-      maxWidth="max-w-xl"
+      title={invoiceId ? 'Settle Invoice Balance' : 'Settle Customer Outstanding'}
+      subtitle="Record a full or partial audited receipt. Partial amounts are allocated oldest invoice first."
+      maxWidth="max-w-2xl"
     >
       {!customer ? (
-        <p className="text-sm text-ink-secondary">Select a customer to clear outstanding balance.</p>
+        <p className="text-sm text-ink-secondary">Select a customer to settle outstanding balance.</p>
       ) : openInvoices.length === 0 ? (
         <div className="rounded-lg border border-success/25 bg-success-soft p-4 text-xs text-success flex items-start gap-2">
           <BadgeCheck className="w-4 h-4 mt-0.5 shrink-0" />
@@ -133,7 +209,7 @@ export const SettleOutstandingModal: React.FC<SettleOutstandingModalProps> = ({
         </div>
       ) : (
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="rounded-lg border border-line bg-subtle/40 p-3.5 space-y-2">
+          <div className="rounded-lg border border-line bg-subtle/40 p-3.5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <div className="text-sm font-semibold text-ink">{customer.fullName}</div>
@@ -143,28 +219,131 @@ export const SettleOutstandingModal: React.FC<SettleOutstandingModalProps> = ({
                 </div>
               </div>
               <div className="text-right">
-                <div className="text-[10px] uppercase tracking-wide text-ink-muted">Amount to clear</div>
+                <div className="text-[10px] uppercase tracking-wide text-ink-muted">
+                  Total Outstanding
+                </div>
                 <div className="text-lg font-bold tabular-nums text-danger">
                   {formatINR(totalOutstanding)}
                 </div>
               </div>
             </div>
+
+            {/* Full / Partial mode switch */}
+            <div className="grid grid-cols-2 gap-1 rounded-lg border border-line bg-surface p-1">
+              <button
+                type="button"
+                onClick={() => setMode('full')}
+                className={`h-8 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                  mode === 'full'
+                    ? 'bg-brand text-white shadow-sm'
+                    : 'text-ink-secondary hover:bg-subtle'
+                }`}
+              >
+                Full Settlement
+              </button>
+              <button
+                type="button"
+                onClick={() => setMode('partial')}
+                className={`h-8 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                  mode === 'partial'
+                    ? 'bg-gold text-white shadow-sm'
+                    : 'text-ink-secondary hover:bg-subtle'
+                }`}
+              >
+                Partial Payment
+              </button>
+            </div>
+
+            {mode === 'partial' && (
+              <Field
+                label="Amount Received Now (₹)"
+                required
+                error={planError ?? undefined}
+                hint="The amount is allocated to the oldest due invoice first, then the next."
+              >
+                <Input
+                  type="number"
+                  inputMode="decimal"
+                  min="0"
+                  step="0.01"
+                  value={amountInput}
+                  onChange={(e) => setAmountInput(e.target.value)}
+                  placeholder={`e.g., ${Math.min(1000, totalOutstanding).toFixed(2)}`}
+                  className="text-base font-semibold"
+                  autoFocus
+                />
+              </Field>
+            )}
+
             <div className="divide-y divide-line rounded-lg border border-line bg-surface">
-              {openInvoices.map((inv) => (
-                <div key={inv.id} className="flex items-center justify-between gap-3 px-3 py-2 text-xs">
-                  <div className="min-w-0">
-                    <span className="font-semibold text-brand">{inv.invoiceNumber}</span>
-                    <span className="text-ink-muted ml-2">{formatDateIN(inv.invoiceDate)}</span>
+              {openInvoices.map((inv) => {
+                const alloc = validPlan?.allocations.find((a) => a.invoiceId === inv.id);
+                const afterPaise = Math.max(0, inv.balanceDue - (alloc?.allocatedAmount ?? 0));
+                return (
+                  <div key={inv.id} className="flex items-center justify-between gap-3 px-3 py-2 text-xs">
+                    <div className="min-w-0">
+                      <span className="font-semibold text-brand">{inv.invoiceNumber}</span>
+                      <span className="text-ink-muted ml-2">{formatDateIN(inv.invoiceDate)}</span>
+                    </div>
+                    <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+                      {mode === 'partial' && alloc && (
+                        <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-semibold text-success">
+                          <BadgeCheck className="w-3.5 h-3.5" />
+                          {formatINR(alloc.allocatedAmount)}
+                        </span>
+                      )}
+                      <Badge tone="warning">{inv.paymentStatus.replace('_', ' ')}</Badge>
+                      <span className="font-semibold tabular-nums text-ink w-24 text-right">
+                        {formatINR(inv.balanceDue)}
+                      </span>
+                      {mode === 'partial' && (
+                        <span
+                          className={`w-24 text-right tabular-nums text-[11px] ${
+                            afterPaise <= 0.001 ? 'text-success font-semibold' : 'text-danger'
+                          }`}
+                        >
+                          {afterPaise <= 0.001 ? 'Cleared' : `Due ${formatINR(afterPaise)}`}
+                        </span>
+                      )}
+                    </div>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <Badge tone="warning">{inv.paymentStatus.replace('_', ' ')}</Badge>
-                    <span className="font-semibold tabular-nums text-ink">
-                      {formatINR(inv.balanceDue)}
-                    </span>
+                );
+              })}
+            </div>
+
+            {/* Live summary */}
+            {validPlan && (
+              <div className="grid grid-cols-3 gap-2 rounded-lg border border-line bg-surface px-3 py-2.5 text-center">
+                <div>
+                  <div className="text-[9px] uppercase tracking-wider text-ink-muted font-bold">
+                    {mode === 'full' ? 'Settling' : 'Allocating'}
+                  </div>
+                  <div className="text-sm font-bold tabular-nums text-ink">
+                    {formatINR(validPlan.totalAmount)}
                   </div>
                 </div>
-              ))}
-            </div>
+                <div>
+                  <div className="text-[9px] uppercase tracking-wider text-ink-muted font-bold">
+                    Invoices
+                  </div>
+                  <div className="text-sm font-bold tabular-nums text-ink">
+                    {validPlan.invoiceCount}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[9px] uppercase tracking-wider text-ink-muted font-bold">
+                    Remaining Due
+                  </div>
+                  <div
+                    className={`text-sm font-bold tabular-nums ${
+                      validPlan.remainingOutstanding > 0 ? 'text-danger' : 'text-success'
+                    }`}
+                  >
+                    {formatINR(validPlan.remainingOutstanding)}
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="rounded-lg border border-gold/35 bg-gold-soft/40 p-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -239,27 +418,39 @@ export const SettleOutstandingModal: React.FC<SettleOutstandingModalProps> = ({
               value={remarks}
               onChange={(e) => setRemarks(e.target.value)}
               rows={2}
-              placeholder={`Outstanding cleared against ${
-                openInvoices.length === 1
-                  ? `invoice ${openInvoices[0].invoiceNumber}`
-                  : `${openInvoices.length} open invoices`
-              }.`}
+              placeholder={
+                mode === 'full'
+                  ? `Outstanding cleared against ${
+                      openInvoices.length === 1
+                        ? `invoice ${openInvoices[0].invoiceNumber}`
+                        : `${openInvoices.length} open invoices`
+                    }.`
+                  : 'Partial payment allocated oldest-first; remaining balance stays due.'
+              }
             />
           </Field>
 
-          <div className="rounded-lg border border-line bg-subtle/30 px-3 py-2 text-[11px] text-ink-secondary flex items-center gap-2">
-            <Wallet className="w-3.5 h-3.5 text-gold shrink-0" />
-            A single receipt will be generated for the full amount and permanently allocated to the
-            listed invoice(s). The action is recorded in the audit log and customer timeline.
+          <div className="rounded-lg border border-line bg-subtle/30 px-3 py-2 text-[11px] text-ink-secondary flex items-start gap-2">
+            <Info className="w-3.5 h-3.5 text-gold shrink-0 mt-0.5" />
+            <span>
+              {mode === 'full'
+                ? 'A single receipt is generated for the full outstanding amount and permanently allocated to the listed invoice(s).'
+                : 'A receipt is generated for the amount entered and allocated oldest invoice first. Invoices not fully paid stay open with their reduced balance.'}{' '}
+              Every action is recorded in the audit log and customer timeline.
+            </span>
           </div>
 
           <div className="flex justify-end gap-2 pt-2 border-t border-line">
             <Button variant="outline" onClick={onClose}>
               Cancel
             </Button>
-            <Button variant="gold" type="submit" disabled={submitting}>
+            <Button
+              variant="gold"
+              type="submit"
+              disabled={submitting || (mode === 'partial' && !validPlan)}
+            >
               <BadgeCheck className="w-3.5 h-3.5" />
-              {submitting ? 'Recording...' : `Clear ${formatINR(totalOutstanding)}`}
+              {submitting ? 'Recording...' : submitLabel}
             </Button>
           </div>
         </form>

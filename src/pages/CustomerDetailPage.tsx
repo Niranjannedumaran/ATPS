@@ -37,6 +37,11 @@ import {
 import { formatINR } from '@/lib/domain/money';
 import { formatDateIN, formatDateTimeIN } from '@/lib/utils';
 import { SettleOutstandingModal } from '@/components/customers/SettleOutstandingModal';
+import { StarRating } from '@/components/customers/StarRating';
+import {
+  customerQualityTier,
+  QUALITY_TIER_LABEL,
+} from '@/lib/domain/customerRatings';
 
 type TabKey = 'invoices' | 'estimates' | 'receipts' | 'notes' | 'activity';
 
@@ -49,6 +54,8 @@ export const CustomerDetailPage: React.FC = () => {
     setPrintInvoiceId,
     setPrintReceiptId,
     addCustomerNote,
+    rateCustomer,
+    allocateAdvanceToOutstanding,
   } = useCrm();
   const toast = useToast();
 
@@ -56,6 +63,7 @@ export const CustomerDetailPage: React.FC = () => {
   const [noteType, setNoteType] = useState<'note' | 'follow_up' | 'call' | 'visit'>('note');
   const [noteContent, setNoteContent] = useState('');
   const [settleTarget, setSettleTarget] = useState<{ invoiceId?: string } | null>(null);
+  const [confirmAdvance, setConfirmAdvance] = useState(false);
 
   const customer = db.customers.find((c) => c.id === selectedCustomerId);
 
@@ -140,6 +148,37 @@ export const CustomerDetailPage: React.FC = () => {
     toast.success('Follow-up note added to customer timeline.');
   };
 
+  const handleAdjustAdvance = () => {
+    if (!confirmAdvance) {
+      setConfirmAdvance(true);
+      return;
+    }
+    const res = allocateAdvanceToOutstanding(customer.id);
+    setConfirmAdvance(false);
+    if (!res.ok) {
+      toast.error(res.error || 'Could not adjust advance.');
+      return;
+    }
+    toast.success(
+      `Adjusted ${formatINR(res.allocatedAmount ?? 0)} advance across ${res.invoiceCount ?? 0} invoice(s); ${formatINR(res.remainingOutstanding ?? 0)} still due.`
+    );
+  };
+
+  const handleRate = (dimension: 'loyaltyStars' | 'behaviourStars', value: number) => {
+    const res = rateCustomer(customer.id, { [dimension]: value });
+    if (!res.ok) {
+      toast.error(res.error || 'Could not save rating.');
+      return;
+    }
+    toast.success(
+      value > 0
+        ? `${dimension === 'loyaltyStars' ? 'Loyalty' : 'Behaviour'} rating saved (${value}/5).`
+        : 'Rating cleared.'
+    );
+  };
+
+  const qualityTier = customerQualityTier(customer);
+
   return (
     <div className="space-y-4">
       <div className="flex items-center gap-2">
@@ -158,9 +197,9 @@ export const CustomerDetailPage: React.FC = () => {
                 variant="primary"
                 size="sm"
                 onClick={() => setSettleTarget({})}
-                title="Clear outstanding balance with an audited receipt"
+                title="Settle outstanding balance with a full or partial audited receipt"
               >
-                <BadgeCheck className="w-3.5 h-3.5" /> Clear Outstanding ({formatINR(outstanding)})
+                <BadgeCheck className="w-3.5 h-3.5" /> Settle ({formatINR(outstanding)})
               </Button>
             )}
             <Button
@@ -197,6 +236,55 @@ export const CustomerDetailPage: React.FC = () => {
               {customer.gstin && <span>GSTIN: {customer.gstin}</span>}
               {customer.pan && <span>PAN: {customer.pan}</span>}
             </div>
+
+            {/* Admin-assigned quality ratings */}
+            <div className="mt-3 rounded-lg border border-line bg-subtle/40 p-3">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-ink-muted">
+                  Customer Quality Rating
+                </span>
+                <Badge
+                  tone={
+                    qualityTier === 'excellent'
+                      ? 'gold'
+                      : qualityTier === 'good'
+                      ? 'success'
+                      : qualityTier === 'poor'
+                      ? 'danger'
+                      : qualityTier === 'fair'
+                      ? 'warning'
+                      : 'neutral'
+                  }
+                >
+                  {QUALITY_TIER_LABEL[qualityTier]}
+                </Badge>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="flex items-center justify-between gap-2 rounded-md bg-surface border border-line px-2.5 py-1.5">
+                  <span className="text-[11px] font-medium text-ink-secondary">Loyalty</span>
+                  <StarRating
+                    value={customer.loyaltyStars}
+                    editable
+                    size="md"
+                    showValue
+                    onChange={(v) => handleRate('loyaltyStars', v)}
+                  />
+                </div>
+                <div className="flex items-center justify-between gap-2 rounded-md bg-surface border border-line px-2.5 py-1.5">
+                  <span className="text-[11px] font-medium text-ink-secondary">Behaviour</span>
+                  <StarRating
+                    value={customer.behaviourStars}
+                    editable
+                    size="md"
+                    showValue
+                    onChange={(v) => handleRate('behaviourStars', v)}
+                  />
+                </div>
+              </div>
+              <p className="mt-1.5 text-[10px] text-ink-muted">
+                Admin-only rating for loyalty and payment behaviour. Click a lit star again to clear.
+              </p>
+            </div>
           </CardBody>
         </Card>
         <Card>
@@ -217,6 +305,28 @@ export const CustomerDetailPage: React.FC = () => {
             <p className="text-[11px] text-ink-muted mt-0.5">
               Advance credit: {formatINR(advanceBalance)}
             </p>
+            {advanceBalance > 0.001 && outstanding > 0 && (
+              <div className="mt-2.5 space-y-1.5">
+                {confirmAdvance ? (
+                  <div className="flex items-center gap-1.5">
+                    <Button variant="gold" size="sm" onClick={handleAdjustAdvance}>
+                      Confirm Adjust
+                    </Button>
+                    <Button variant="ghost" size="sm" onClick={() => setConfirmAdvance(false)}>
+                      Cancel
+                    </Button>
+                  </div>
+                ) : (
+                  <Button variant="outline" size="sm" onClick={handleAdjustAdvance}>
+                    <Wallet className="w-3.5 h-3.5 text-gold" /> Adjust Advance Against Dues
+                  </Button>
+                )}
+                <p className="text-[10px] text-ink-muted leading-snug">
+                  Applies {formatINR(advanceBalance)} of unallocated advance to the oldest unpaid
+                  invoices.
+                </p>
+              </div>
+            )}
             {outstanding > 0 && (
               <Button
                 variant="outline"
@@ -224,7 +334,7 @@ export const CustomerDetailPage: React.FC = () => {
                 className="mt-2.5"
                 onClick={() => setSettleTarget({})}
               >
-                <BadgeCheck className="w-3.5 h-3.5 text-success" /> Clear Outstanding
+                <BadgeCheck className="w-3.5 h-3.5 text-success" /> Settle Outstanding
               </Button>
             )}
           </CardBody>

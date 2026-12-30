@@ -28,9 +28,45 @@ function dateOrNil(iso?: string): string {
 }
 
 /** Minimal geometric diamond crest for authentic white-paper jewellery bill header. */
-const JewelleryCrest: React.FC = () => (
-  <div className="w-12 h-12 rounded-full border border-[#c5a059]/50 bg-[#fbf7ef] flex items-center justify-center shrink-0">
-    <Diamond className="w-6 h-6 text-[#0c3b4e]" strokeWidth={1.5} />
+const JewelleryCrest: React.FC<{ className?: string }> = ({ className }) => (
+  <div
+    className={`w-14 h-14 rounded-2xl border border-[#c5a059]/50 bg-gradient-to-br from-[#fdfaf3] to-[#f4ead4] flex items-center justify-center shrink-0 shadow-sm ${className ?? ''}`}
+  >
+    <Diamond className="w-7 h-7 text-[#0c3b4e]" strokeWidth={1.4} />
+  </div>
+);
+
+/** Show the shop's real uploaded logo when available, otherwise the diamond crest. */
+const ShopBrandMark: React.FC<{ logoDataUrl?: string; className?: string }> = ({
+  logoDataUrl,
+  className,
+}) => {
+  if (logoDataUrl) {
+    return (
+      <div
+        className={`w-14 h-14 rounded-2xl border border-[#e5d9bd] bg-white flex items-center justify-center shrink-0 overflow-hidden shadow-sm ${className ?? ''}`}
+      >
+        <img
+          src={logoDataUrl}
+          alt="Shop logo"
+          className="max-w-full max-h-full object-contain"
+        />
+      </div>
+    );
+  }
+  return <JewelleryCrest className={className} />;
+};
+
+/** Section heading with a small gold rule, used across invoice & receipt sheets. */
+const DocSectionTitle: React.FC<{ children: React.ReactNode; className?: string }> = ({
+  children,
+  className,
+}) => (
+  <div
+    className={`flex items-center gap-2 text-[9px] font-bold uppercase tracking-[0.18em] text-[#0c3b4e]/80 ${className ?? ''}`}
+  >
+    <span className="inline-block w-4 h-[2px] rounded-full bg-gradient-to-r from-[#c5a059] to-[#e3c98c]" />
+    {children}
   </div>
 );
 
@@ -219,7 +255,7 @@ export const PrintOverlays: React.FC = () => {
     : [];
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/65 overflow-y-auto flex flex-col items-center p-4 sm:p-8 print:static print:bg-white print:p-0 print:block">
+    <div className="print-overlay-root fixed inset-0 z-50 bg-black/65 overflow-y-auto flex flex-col items-center p-4 sm:p-8 print:static print:bg-white print:p-0 print:block">
       {/* Toolbar (hidden when printing) */}
       <div className="no-print sticky top-0 z-10 w-full max-w-[210mm] flex flex-wrap items-center justify-between gap-2.5 bg-surface border border-line rounded-xl px-4 py-2.5 mb-4 shadow-lg">
         <div className="text-xs sm:text-sm font-semibold text-ink">
@@ -333,7 +369,7 @@ export const PrintOverlays: React.FC = () => {
 
           {/* Showroom Header flanked by Crest & BIS Hallmark */}
           <div className="flex items-center justify-between gap-4 px-6 py-4 border-b border-slate-200">
-            <JewelleryCrest />
+            <ShopBrandMark logoDataUrl={db.settings.logoDataUrl} />
             <div className="text-center flex-1 space-y-0.5">
               <h1 className="text-[23px] font-bold tracking-wide text-[#0c3b4e] leading-tight">
                 {nilIfBlank(invoice.shopSnapshot.shopName)}
@@ -450,9 +486,9 @@ export const PrintOverlays: React.FC = () => {
             <div className="rounded-lg border border-slate-200 overflow-hidden">
               <table className="w-full border-collapse text-[9.5px]">
                 <thead>
-                  <tr className="bg-[#0c3b4e] text-white">
-                    <th className="px-1.5 py-2 text-center w-7 font-semibold">#</th>
-                    <th className="px-2 py-2 text-left font-semibold">Name of Product / Description</th>
+                  <tr className="bg-[#0c3b4e] text-white border-b-2 border-[#c5a059]">
+                    <th className="px-1.5 py-2.5 text-center w-7 font-semibold">#</th>
+                    <th className="px-2 py-2.5 text-left font-semibold">Name of Product / Description</th>
                     <th className="px-1.5 py-2 text-center w-12 font-semibold">
                       HSN
                       <div className="text-[7px] font-normal text-slate-300">(Code)</div>
@@ -486,8 +522,11 @@ export const PrintOverlays: React.FC = () => {
                 </thead>
                 <tbody className="divide-y divide-slate-200">
                   {invoice.items.map((it, i) => (
-                    <tr key={it.id} className="align-top">
-                      <td className="px-1.5 py-2.5 text-center tabular-nums text-slate-500">{i + 1}</td>
+                    <tr
+                      key={it.id}
+                      className="align-top even:bg-[#faf7ef]/70 print:even:bg-slate-50"
+                    >
+                      <td className="px-1.5 py-2.5 text-center tabular-nums text-slate-400 font-semibold">{i + 1}</td>
                       <td className="px-2 py-2.5">
                         <div className="font-semibold text-slate-900">
                           {nilIfBlank(it.description)}
@@ -687,6 +726,7 @@ export const PrintOverlays: React.FC = () => {
             </div>
 
             <div className="col-span-5">
+              <div className="rounded-xl border border-slate-200 shadow-[0_2px_10px_rgba(12,59,78,0.07)] overflow-hidden bg-white">
               <table className="w-full border-collapse text-[10px]">
                 <tbody>
                   {(invoice.invoiceDiscount > 0 || invoice.totalItemDiscounts > 0) && (
@@ -743,8 +783,10 @@ export const PrintOverlays: React.FC = () => {
                     </tr>
                   )}
                   <tr className="bg-[#0c3b4e] text-white">
-                    <td className="px-3 py-2.5 rounded-l-lg font-bold text-[11px]">Grand Total</td>
-                    <td className="px-3 py-2.5 rounded-r-lg text-right tabular-nums font-bold text-[13px]">
+                    <td className="px-3 py-3 font-bold text-[11px] uppercase tracking-wider border-t-2 border-[#c5a059]">
+                      Grand Total
+                    </td>
+                    <td className="px-3 py-3 text-right tabular-nums font-extrabold text-[15px] text-[#f2dca6] border-t-2 border-[#c5a059]">
                       {formatINR(invoice.grandTotal)}
                     </td>
                   </tr>
@@ -755,13 +797,14 @@ export const PrintOverlays: React.FC = () => {
                     </td>
                   </tr>
                   <tr>
-                    <td className="px-3 py-1.5 text-rose-700 font-semibold">Balance Pending</td>
-                    <td className="px-3 py-1.5 text-right tabular-nums text-rose-700 font-bold">
+                    <td className="px-3 py-2 text-rose-700 font-bold">Balance Pending</td>
+                    <td className="px-3 py-2 text-right tabular-nums text-rose-700 font-extrabold text-[11px]">
                       {formatINR(invoice.balanceDue)}
                     </td>
                   </tr>
                 </tbody>
               </table>
+              </div>
             </div>
           </div>
 
@@ -823,7 +866,7 @@ export const PrintOverlays: React.FC = () => {
 
           {/* Showroom Header flanked by Crest & BIS Hallmark */}
           <div className="flex items-center justify-between gap-4 px-6 py-4 border-b border-slate-200">
-            <JewelleryCrest />
+            <ShopBrandMark logoDataUrl={db.settings.logoDataUrl} />
             <div className="text-center flex-1 space-y-0.5">
               <h1 className="text-[24px] font-bold tracking-wide text-[#0c3b4e] leading-tight">
                 {nilIfBlank(db.settings.shopName)}
@@ -886,17 +929,21 @@ export const PrintOverlays: React.FC = () => {
 
           {/* Formal Amount Box + Indian Words */}
           <div className="px-6 py-4 border-b border-slate-200 space-y-3">
-            <div className="flex items-center justify-between gap-4 rounded-xl border border-[#c5a059]/40 bg-gradient-to-r from-[#fbf7ef] to-white px-5 py-3.5">
-              <div>
-                <div className="text-[9px] font-bold uppercase tracking-[0.16em] text-[#8c6b2f]">
-                  Amount Received (INR)
+            <div className="relative overflow-hidden rounded-xl bg-gradient-to-r from-[#0a3344] via-[#11506a] to-[#0a3344] px-5 py-4 text-white shadow-[0_6px_18px_rgba(12,59,78,0.28)]">
+              <div className="pointer-events-none absolute -right-8 -top-10 h-32 w-32 rounded-full bg-[#c5a059]/15" />
+              <div className="pointer-events-none absolute -right-2 top-6 h-16 w-16 rounded-full border border-[#c5a059]/25" />
+              <div className="relative flex items-end justify-between gap-4">
+                <div className="min-w-0">
+                  <div className="text-[9px] font-bold uppercase tracking-[0.24em] text-[#e6cd92]">
+                    Amount Received · INR
+                  </div>
+                  <div className="text-[10.5px] font-medium text-white/85 mt-1.5 leading-snug">
+                    {amountToIndianWords(receipt.amountReceived)}
+                  </div>
                 </div>
-                <div className="text-[11px] font-semibold text-slate-800 mt-1">
-                  {amountToIndianWords(receipt.amountReceived)}
+                <div className="text-[25px] leading-none font-extrabold text-[#f2dca6] tabular-nums pl-5 border-l border-white/20 whitespace-nowrap">
+                  {formatINR(receipt.amountReceived)}
                 </div>
-              </div>
-              <div className="text-[24px] font-bold text-[#0c3b4e] tabular-nums pl-5 border-l border-[#c5a059]/40 whitespace-nowrap">
-                {formatINR(receipt.amountReceived)}
               </div>
             </div>
 
@@ -930,30 +977,76 @@ export const PrintOverlays: React.FC = () => {
               </table>
             </div>
 
-            {/* Previous / Received / Remaining Balance Row */}
+            {/* Invoice allocation table (one row per bill settled by this receipt) */}
+            {receipt.allocations.length > 0 && (
+              <div className="rounded-lg border border-slate-200 overflow-hidden">
+                <div className="bg-[#eef5f8] px-3 py-1.5 text-[8.5px] font-bold uppercase tracking-wider text-[#0c3b4e] border-b border-slate-200 flex items-center justify-between">
+                  <span>Payment Allocation Against Invoices</span>
+                  <span className="normal-case tracking-normal text-slate-500">
+                    {receipt.allocations.length} bill{receipt.allocations.length > 1 ? 's' : ''}
+                  </span>
+                </div>
+                <table className="w-full border-collapse text-[10px]">
+                  <thead>
+                    <tr className="text-slate-500">
+                      <th className="px-3 py-1.5 text-left font-semibold">Invoice No</th>
+                      <th className="px-3 py-1.5 text-left font-semibold">Date</th>
+                      <th className="px-3 py-1.5 text-right font-semibold">Allocated Amount</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {receipt.allocations.map((a) => {
+                      const inv = db.invoices.find((i) => i.id === a.invoiceId);
+                      return (
+                        <tr key={a.invoiceId}>
+                          <td className="px-3 py-1.5 font-semibold text-[#0c3b4e]">{a.invoiceNumber}</td>
+                          <td className="px-3 py-1.5 text-slate-500">
+                            {inv ? dateOrNil(inv.invoiceDate) : NIL}
+                          </td>
+                          <td className="px-3 py-1.5 text-right font-bold tabular-nums text-emerald-700">
+                            {formatINR(a.allocatedAmount)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {/* Previous / Allocated / Remaining Balance Row */}
             {(receipt.previousBalance !== undefined || receipt.remainingBalance !== undefined) && (
-              <div className="grid grid-cols-3 rounded-lg border border-slate-200 overflow-hidden text-[11px] tabular-nums">
-                <div className="px-4 py-2.5 border-r border-slate-200">
+              <div className="grid grid-cols-3 rounded-xl border border-slate-200 overflow-hidden text-[11px] tabular-nums shadow-[0_2px_10px_rgba(12,59,78,0.06)]">
+                <div className="px-4 py-3 border-r border-slate-200">
                   <div className="text-[8.5px] uppercase font-bold tracking-wider text-slate-500">
-                    Previous Balance (Before)
+                    Previous Outstanding
                   </div>
-                  <div className="font-bold text-slate-900 mt-0.5">
+                  <div className="font-bold text-slate-900 mt-0.5 text-[13px]">
                     {formatINR(receipt.previousBalance ?? 0)}
                   </div>
                 </div>
-                <div className="px-4 py-2.5 border-r border-slate-200 text-center bg-emerald-50/60">
+                <div className="px-4 py-3 border-r border-slate-200 text-center bg-emerald-50/70">
                   <div className="text-[8.5px] uppercase font-bold tracking-wider text-emerald-700">
-                    Paid Now (Received)
+                    {receipt.allocatedAmount !== undefined &&
+                    Math.abs(receipt.allocatedAmount - receipt.amountReceived) > 0.01
+                      ? 'Allocated to Bills'
+                      : 'Received Now'}
                   </div>
-                  <div className="font-bold text-emerald-800 mt-0.5">
-                    {formatINR(receipt.amountReceived)}
+                  <div className="font-extrabold text-emerald-800 mt-0.5 text-[13px]">
+                    {formatINR(receipt.allocatedAmount ?? receipt.amountReceived)}
                   </div>
+                  {receipt.allocatedAmount !== undefined &&
+                    receipt.amountReceived - receipt.allocatedAmount > 0.01 && (
+                      <div className="text-[8.5px] font-semibold text-emerald-700/80 mt-0.5">
+                        +{formatINR(receipt.amountReceived - receipt.allocatedAmount)} advance
+                      </div>
+                    )}
                 </div>
-                <div className="px-4 py-2.5 text-right bg-rose-50/60">
+                <div className="px-4 py-3 text-right bg-rose-50/70">
                   <div className="text-[8.5px] uppercase font-bold tracking-wider text-rose-700">
-                    Remaining Balance (Due)
+                    Remaining Due
                   </div>
-                  <div className="font-bold text-rose-800 mt-0.5">
+                  <div className="font-extrabold text-rose-800 mt-0.5 text-[13px]">
                     {formatINR(receipt.remainingBalance ?? 0)}
                   </div>
                 </div>

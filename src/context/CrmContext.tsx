@@ -53,15 +53,18 @@ import {
 } from '@/lib/domain/valuation';
 import { getStateNameByCode } from '@/lib/domain/gst';
 import {
-  computeInvoiceBalance,
+  computeAdvanceAllocationPlan,
   computeSettlementAllocations,
+  recomputeInvoiceBalances,
   requireResponsibleAdmin,
   validateSplitPayments,
   type PaymentMethod,
   type SplitPaymentPart,
 } from '@/lib/domain/payments';
 import { mergeDatabaseStates } from '@/lib/domain/backup';
-import { addPaise, fromPaise, roundGrams, toPaise } from '@/lib/domain/money';
+import { validateCustomerProfile } from '@/lib/domain/customerValidation';
+import { normalizeStars, validateStarPatch } from '@/lib/domain/customerRatings';
+import { addPaise, formatINR, fromPaise, roundGrams, subPaise, toPaise } from '@/lib/domain/money';
 import { generateOpaqueQrToken } from '@/lib/domain/qr';
 import {
   assignMissingItemRefs,
@@ -135,6 +138,10 @@ interface CrmContextValue {
   ) => Promise<{ ok: boolean; error?: string }>;
   addCustomer: (input: Omit<Customer, 'id' | 'customerCode' | 'createdAt' | 'updatedAt' | 'createdBy' | 'archived'>) => { ok: boolean; customer?: Customer; duplicateWarning?: string; error?: string };
   updateCustomer: (id: string, patch: Partial<Customer>) => { ok: boolean; error?: string };
+  rateCustomer: (
+    customerId: string,
+    ratings: { loyaltyStars?: number; behaviourStars?: number }
+  ) => { ok: boolean; error?: string };
   archiveCustomer: (id: string, archived: boolean) => void;
   addCustomerNote: (customerId: string, noteType: CustomerNote['noteType'], content: string, followUpDate?: string) => void;
 
@@ -226,14 +233,35 @@ interface CrmContextValue {
   settleOutstanding: (params: {
     customerId: string;
     invoiceId?: string;
+    /** Omit/undefined = full settlement; positive amount = partial oldest-first allocation. */
+    amount?: number;
     receiptDate: string;
     paymentMethod: Exclude<PaymentMethod, 'split'>;
     transactionRef?: string;
     remarks?: string;
     responsibleAdminId: string;
     paymentHandlerId?: string;
-  }) => { ok: boolean; receipt?: Receipt; settledAmount?: number; invoiceCount?: number; error?: string };
+  }) => {
+    ok: boolean;
+    receipt?: Receipt;
+    settledAmount?: number;
+    invoiceCount?: number;
+    remainingOutstanding?: number;
+    isFullSettlement?: boolean;
+    error?: string;
+  };
   cancelReceipt: (receiptId: string, reason: string) => { ok: boolean; error?: string };
+  /** Adjust a customer's existing unallocated advance receipts against open invoices. */
+  allocateAdvanceToOutstanding: (
+    customerId: string,
+    invoiceId?: string
+  ) => {
+    ok: boolean;
+    allocatedAmount?: number;
+    invoiceCount?: number;
+    remainingOutstanding?: number;
+    error?: string;
+  };
 
   addExpense: (params: {
     category: ExpenseCategory;
@@ -276,29 +304,7 @@ function recalculateInvoicesWithReceipts(
   invoices: Invoice[],
   receipts: Receipt[]
 ): Invoice[] {
-  const validByInvoice = new Map<string, number[]>();
-  for (const r of receipts) {
-    if (r.status !== 'valid') continue;
-    for (const alloc of r.allocations) {
-      const list = validByInvoice.get(alloc.invoiceId) ?? [];
-      list.push(alloc.allocatedAmount);
-      validByInvoice.set(alloc.invoiceId, list);
-    }
-  }
-  return invoices.map((inv) => {
-    const payments = validByInvoice.get(inv.id) ?? [];
-    const bal = computeInvoiceBalance({
-      invoiceGrandTotal: inv.grandTotal,
-      validAllocatedPayments: payments,
-    });
-    return {
-      ...inv,
-      paidAmount: bal.paidAmount,
-      balanceDue: inv.status === 'cancelled' ? 0 : bal.balanceDue,
-      overpaidAmount: inv.status === 'cancelled' ? 0 : bal.overpaidAmount,
-      paymentStatus: bal.status,
-    };
-  });
+  return recomputeInvoiceBalances(invoices, receipts) as Invoice[];
 }
 
 function stockStatusFromQty(qty: number): Product['stockStatus'] {
@@ -908,13 +914,10 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // --- Customers ---
   const addCustomer: CrmContextValue['addCustomer'] = useCallback(
     (input) => {
-      const phoneClean = input.phone.replace(/\D/g, '');
-      if (!input.fullName.trim()) {
-        return { ok: false, error: 'Customer name is required.' };
-      }
-      if (!phoneClean || phoneClean.length < 7) {
-        return { ok: false, error: 'Please enter a valid phone number.' };
-      }
+      const checked = validateCustomerProfile(input);
+      if (!checked.ok) return { ok: false, error: checked.error };
+      const clean = checked.value;
+      const phoneClean = clean.phone.replace(/\D/g, '');
       const duplicate = dbRef.current.customers.find(
         (c) => !c.archived && c.phone.replace(/\D/g, '') === phoneClean
       );
@@ -925,6 +928,15 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const ts = nowISO();
         const customer: Customer = {
           ...input,
+          fullName: clean.fullName,
+          phone: clean.phone,
+          altPhone: clean.altPhone,
+          email: clean.email,
+          gstin: clean.gstin,
+          pan: clean.pan,
+          pincode: clean.pincode ?? input.pincode,
+          loyaltyStars: clean.loyaltyStars ? normalizeStars(clean.loyaltyStars) || undefined : undefined,
+          behaviourStars: clean.behaviourStars ? normalizeStars(clean.behaviourStars) || undefined : undefined,
           id: createId(),
           customerCode: formatCustomerCode(
             prev.settings.customerPrefix || 'APTS',
@@ -932,8 +944,6 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             prev.settings.customerPadding ?? 2,
             nextSeq
           ),
-          fullName: input.fullName.trim(),
-          phone: input.phone.trim(),
           itemSequence: 0,
           documentSequences: { ...EMPTY_CUSTOMER_SEQUENCES },
           archived: false,
@@ -981,6 +991,28 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     (id, patch) => {
       const target = dbRef.current.customers.find((c) => c.id === id);
       if (!target) return { ok: false, error: 'Customer not found.' };
+
+      // Validate the merged profile so partial updates cannot blank required
+      // fields or persist malformed GSTIN/PAN/phone/star values.
+      const mergedForValidation = { ...target, ...patch };
+      const checked = validateCustomerProfile(mergedForValidation);
+      if (!checked.ok) return { ok: false, error: checked.error };
+
+      const sanitizedPatch: Partial<Customer> = { ...patch };
+      if (patch.fullName !== undefined) sanitizedPatch.fullName = checked.value.fullName;
+      if (patch.phone !== undefined) sanitizedPatch.phone = checked.value.phone;
+      if (patch.altPhone !== undefined) sanitizedPatch.altPhone = checked.value.altPhone;
+      if (patch.email !== undefined) sanitizedPatch.email = checked.value.email;
+      if (patch.gstin !== undefined) sanitizedPatch.gstin = checked.value.gstin;
+      if (patch.pan !== undefined) sanitizedPatch.pan = checked.value.pan;
+      if (patch.pincode !== undefined) sanitizedPatch.pincode = checked.value.pincode;
+      if (patch.loyaltyStars !== undefined) {
+        sanitizedPatch.loyaltyStars = normalizeStars(patch.loyaltyStars) || undefined;
+      }
+      if (patch.behaviourStars !== undefined) {
+        sanitizedPatch.behaviourStars = normalizeStars(patch.behaviourStars) || undefined;
+      }
+
       commit((prev) => {
         const ts = nowISO();
         const activity: CustomerActivity = {
@@ -994,14 +1026,68 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         };
         return {
           ...prev,
-          customers: prev.customers.map((c) => (c.id === id ? { ...c, ...patch, updatedAt: ts } : c)),
+          customers: prev.customers.map((c) =>
+            c.id === id ? { ...c, ...sanitizedPatch, updatedAt: ts } : c
+          ),
           customerActivities: [activity, ...prev.customerActivities],
           auditLogs: pushAudit(prev, {
             entityType: 'customer',
             entityId: id,
-            entityLabel: `${target.customerCode} ${patch.fullName || target.fullName}`,
+            entityLabel: `${target.customerCode} ${sanitizedPatch.fullName || target.fullName}`,
             action: 'update',
-            summary: `Updated customer details for ${patch.fullName || target.fullName}.`,
+            summary: `Updated customer details for ${sanitizedPatch.fullName || target.fullName}.`,
+          }),
+        };
+      });
+      return { ok: true };
+    },
+    [commit, activeAdmin]
+  );
+
+  const rateCustomer: CrmContextValue['rateCustomer'] = useCallback(
+    (customerId, ratings) => {
+      const target = dbRef.current.customers.find((c) => c.id === customerId);
+      if (!target) return { ok: false, error: 'Customer not found.' };
+      const starError = validateStarPatch(ratings);
+      if (starError) return { ok: false, error: starError };
+      const loyalty =
+        ratings.loyaltyStars === undefined
+          ? target.loyaltyStars
+          : normalizeStars(ratings.loyaltyStars) || undefined;
+      const behaviour =
+        ratings.behaviourStars === undefined
+          ? target.behaviourStars
+          : normalizeStars(ratings.behaviourStars) || undefined;
+
+      commit((prev) => {
+        const ts = nowISO();
+        const activity: CustomerActivity = {
+          id: createId(),
+          customerId,
+          eventType: 'rating_updated',
+          title: 'Quality Rating Updated',
+          description: `Loyalty ${loyalty ? `${loyalty}/5` : 'Unrated'} · Behaviour ${
+            behaviour ? `${behaviour}/5` : 'Unrated'
+          }.`,
+          createdBy: activeAdmin.displayName,
+          createdAt: ts,
+        };
+        return {
+          ...prev,
+          customers: prev.customers.map((c) =>
+            c.id === customerId
+              ? { ...c, loyaltyStars: loyalty, behaviourStars: behaviour, updatedAt: ts }
+              : c
+          ),
+          customerActivities: [activity, ...prev.customerActivities],
+          auditLogs: pushAudit(prev, {
+            entityType: 'customer',
+            entityId: customerId,
+            entityLabel: `${target.customerCode} ${target.fullName}`,
+            action: 'update',
+            summary: `Updated quality stars for ${target.fullName}: loyalty ${
+              loyalty ?? 'unrated'
+            }, behaviour ${behaviour ?? 'unrated'}.`,
           }),
         };
       });
@@ -1199,6 +1285,14 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       if (params.quantityDelta === 0 && params.weightDelta === 0) {
         return { ok: false, error: 'Enter a quantity or weight adjustment.' };
+      }
+      // Never allow an out-movement to drive stock negative: the ledger delta
+      // must reconcile with the catalogue quantity.
+      if (params.quantityDelta < 0 && prod.stockQuantity + params.quantityDelta < 0) {
+        return {
+          ok: false,
+          error: `Cannot remove ${Math.abs(params.quantityDelta)} unit(s): "${prod.name}" has only ${prod.stockQuantity} in stock. Use a smaller quantity or record a stock-in first.`,
+        };
       }
       commit((prev) => {
         const ts = nowISO();
@@ -1742,7 +1836,11 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             if (!it.productId) continue;
             const prod = nextProducts.find((p) => p.id === it.productId);
             if (!prod) continue;
-            const qtyOut = Math.max(1, it.quantity || 1);
+            const qtyRequested = Math.max(1, it.quantity || 1);
+            // Never write a ledger out-delta larger than available stock; the
+            // catalogue clamps to zero, so the movement must match that clamp.
+            const qtyOut = Math.min(qtyRequested, Math.max(0, prod.stockQuantity));
+            if (qtyOut <= 0) continue;
             newMovements.push({
               id: createId(),
               productId: prod.id,
@@ -1855,6 +1953,15 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (est.status === 'converted' && est.convertedInvoiceId) {
         return { ok: false, error: `Estimate already converted to ${est.convertedInvoiceNumber}.` };
       }
+      if (est.status === 'rejected' || est.status === 'expired') {
+        return {
+          ok: false,
+          error: `This estimate is marked "${est.status}" and cannot be converted. Change its status back to Draft/Sent/Approved first, or create a new estimate.`,
+        };
+      }
+      if (!est.items || est.items.length === 0) {
+        return { ok: false, error: 'Estimate has no line items and cannot be converted.' };
+      }
       return createInvoice({
         customerId: est.customerId,
         invoiceDate: todayISO(),
@@ -1880,6 +1987,32 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const inv = dbRef.current.invoices.find((i) => i.id === invoiceId);
       if (!inv) return { ok: false, error: 'Invoice not found.' };
       if (inv.status === 'cancelled') return { ok: false, error: 'Invoice is already cancelled.' };
+
+      // Money safety: an invoice with valid receipts cannot simply be cancelled,
+      // otherwise those receipts would allocate to a dead invoice and the money
+      // would vanish from outstanding/advance reporting. Reverse the receipts first.
+      const linkedValidReceipts = dbRef.current.receipts.filter(
+        (r) =>
+          r.status === 'valid' && r.allocations.some((a) => a.invoiceId === invoiceId)
+      );
+      if (linkedValidReceipts.length > 0) {
+        const totalAllocated = linkedValidReceipts.reduce(
+          (sum, r) =>
+            addPaise(
+              sum,
+              ...r.allocations
+                .filter((a) => a.invoiceId === invoiceId)
+                .map((a) => toPaise(a.allocatedAmount))
+            ),
+          0
+        );
+        return {
+          ok: false,
+          error: `This invoice has ${linkedValidReceipts.length} valid receipt(s) totalling ${fromPaise(
+            totalAllocated
+          )}. Cancel/reverse those receipts first (Receipts page), then cancel the invoice.`,
+        };
+      }
 
       commit((prev) => {
         const ts = nowISO();
@@ -1914,14 +2047,35 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           });
         }
 
+        // Release the source estimate so it can be corrected and re-converted.
+        const nextEstimates = inv.sourceEstimateId
+          ? prev.estimates.map((e) =>
+              e.id === inv.sourceEstimateId
+                ? {
+                    ...e,
+                    status: 'approved' as const,
+                    convertedInvoiceId: undefined,
+                    convertedInvoiceNumber: undefined,
+                    updatedAt: ts,
+                  }
+                : e
+            )
+          : prev.estimates;
+
         return {
           ...prev,
+          estimates: nextEstimates,
           invoices: prev.invoices.map((i) =>
             i.id === invoiceId
               ? {
                   ...i,
                   status: 'cancelled',
+                  // No valid receipts remain at this point (blocked above), so
+                  // clear stale paid snapshots to keep reports consistent.
+                  paidAmount: 0,
                   balanceDue: 0,
+                  overpaidAmount: 0,
+                  paymentStatus: 'unpaid' as const,
                   cancellationReason: reason.trim(),
                   cancelledAt: ts,
                   cancelledBy: activeAdmin.displayName,
@@ -2056,16 +2210,20 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 },
               ];
         const primary = params.allocations[0];
-        // Compute snapshotted customer/invoice balance before & after this receipt
-        const primaryInvoice = primary
-          ? prev.invoices.find((i) => i.id === primary.invoiceId)
-          : undefined;
-        const previousBalance = primaryInvoice
-          ? primaryInvoice.balanceDue
-          : prev.invoices
-              .filter((i) => i.customerId === customer.id && i.status === 'issued')
-              .reduce((s, i) => s + i.balanceDue, 0);
-        const remainingBalance = Math.max(0, previousBalance - params.amountReceived);
+        // Customer-level outstanding snapshot across ALL open invoices, so a
+        // multi-invoice settlement never records only the primary invoice's
+        // balance. Unallocated money (advance) does not reduce invoice due.
+        const previousBalancePaise = prev.invoices
+          .filter((i) => i.customerId === customer.id && i.status === 'issued')
+          .reduce((sum, i) => addPaise(sum, toPaise(i.balanceDue)), 0);
+        const allocatedTotalPaise = params.allocations.reduce(
+          (sum, a) => addPaise(sum, toPaise(a.allocatedAmount)),
+          0
+        );
+        const previousBalance = fromPaise(previousBalancePaise);
+        const remainingBalance = fromPaise(
+          Math.max(0, subPaise(previousBalancePaise, allocatedTotalPaise))
+        );
 
         // Resolve physical payment handler snapshot (3rd identity separate from creator & admin)
         const handler = params.paymentHandlerId
@@ -2108,6 +2266,7 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           responsibleAdminName: admin.displayName,
           paymentHandlerId: handler?.id,
           paymentHandlerName: handler?.name,
+          allocatedAmount: fromPaise(allocatedTotalPaise),
           previousBalance,
           remainingBalance,
           createdBy: activeAdmin.displayName,
@@ -2161,19 +2320,35 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const customer = dbRef.current.customers.find((c) => c.id === params.customerId);
       if (!customer) return { ok: false, error: 'Customer not found.' };
 
+      const requestedAmount =
+        params.amount === undefined || params.amount === null
+          ? undefined
+          : Number(params.amount);
+      if (
+        requestedAmount !== undefined &&
+        (!Number.isFinite(requestedAmount) || requestedAmount <= 0)
+      ) {
+        return { ok: false, error: 'Enter a valid settlement amount greater than zero.' };
+      }
+
       const settlement = computeSettlementAllocations(
         dbRef.current.invoices,
         customer.id,
-        params.invoiceId
+        params.invoiceId,
+        requestedAmount
       );
       if ('error' in settlement) {
         return { ok: false, error: settlement.error };
       }
 
+      const scopeLabel = params.invoiceId ? 'the selected invoice' : 'open invoices';
       const invoiceLabel =
         settlement.invoiceCount === 1
           ? `invoice ${settlement.allocations[0].invoiceNumber}`
           : `${settlement.invoiceCount} open invoices`;
+      const defaultRemarks = settlement.isFullSettlement
+        ? `Outstanding cleared in full against ${invoiceLabel}.`
+        : `Partial payment of ₹${settlement.totalAmount.toFixed(2)} allocated oldest-first against ${scopeLabel}; ₹${settlement.remainingOutstanding.toFixed(2)} remains due.`;
       const res = createReceipt({
         receiptDate: params.receiptDate,
         customerId: customer.id,
@@ -2192,7 +2367,7 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           },
         ],
         transactionRef: params.transactionRef?.trim() || undefined,
-        remarks: params.remarks?.trim() || `Outstanding cleared against ${invoiceLabel}.`,
+        remarks: params.remarks?.trim() || defaultRemarks,
         responsibleAdminId: params.responsibleAdminId,
         paymentHandlerId: params.paymentHandlerId,
       });
@@ -2202,10 +2377,74 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         receipt: res.receipt,
         settledAmount: settlement.totalAmount,
         invoiceCount: settlement.invoiceCount,
+        remainingOutstanding: settlement.remainingOutstanding,
+        isFullSettlement: settlement.isFullSettlement,
       };
     },
     [createReceipt]
   );
+
+  // --- Apply existing advance / on-account credit to outstanding invoices ---
+  const allocateAdvanceToOutstanding: CrmContextValue['allocateAdvanceToOutstanding'] =
+    useCallback(
+      (customerId, invoiceId) => {
+        const customer = dbRef.current.customers.find((c) => c.id === customerId);
+        if (!customer) return { ok: false, error: 'Customer not found.' };
+
+        const plan = computeAdvanceAllocationPlan(
+          dbRef.current.receipts,
+          dbRef.current.invoices,
+          customerId,
+          invoiceId
+        );
+        if ('error' in plan) return { ok: false, error: plan.error };
+
+        commit((prev) => {
+          const allocationByReceipt = new Map(
+            plan.updates.map((u) => [u.receiptId, u.allocations])
+          );
+          const ts = nowISO();
+          const nextReceipts = prev.receipts.map((r) =>
+            allocationByReceipt.has(r.id)
+              ? { ...r, allocations: allocationByReceipt.get(r.id)!, updatedAt: ts }
+              : r
+          );
+          const nextInvoices = recalculateInvoicesWithReceipts(prev.invoices, nextReceipts);
+          return {
+            ...prev,
+            receipts: nextReceipts,
+            invoices: nextInvoices,
+            customerActivities: [
+              {
+                id: createId(),
+                customerId,
+                eventType: 'advance_adjusted' as const,
+                title: 'Advance Adjusted Against Dues',
+                description: `Adjusted ${formatINR(plan.totalAllocated)} of advance credit across ${plan.invoiceCount} invoice(s); ${formatINR(plan.remainingOutstanding)} remains due.`,
+                createdBy: activeAdmin.displayName,
+                createdAt: ts,
+              },
+              ...prev.customerActivities,
+            ],
+            auditLogs: pushAudit(prev, {
+              entityType: 'receipt',
+              entityId: customerId,
+              entityLabel: `${customer.customerCode} ${customer.fullName}`,
+              action: 'update',
+              summary: `Allocated ${formatINR(plan.totalAllocated)} of existing advance/on-account receipts to ${plan.invoiceCount} invoice(s) for ${customer.fullName}.`,
+            }),
+          };
+        });
+
+        return {
+          ok: true,
+          allocatedAmount: plan.totalAllocated,
+          invoiceCount: plan.invoiceCount,
+          remainingOutstanding: plan.remainingOutstanding,
+        };
+      },
+      [commit, activeAdmin]
+    );
 
   const cancelReceipt: CrmContextValue['cancelReceipt'] = useCallback(
     (receiptId, reason) => {
@@ -2330,6 +2569,9 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const restoreBackup = useCallback(
     (incoming: DatabaseState) => {
       const normalized = normalizeDatabaseState(incoming);
+      // Reconcile invoice payment fields from restored receipts so a hand-edited
+      // or partially-corrupt backup can't restore inconsistent balances.
+      normalized.invoices = recomputeInvoiceBalances(normalized.invoices, normalized.receipts);
       commit((prev) => ({
         ...normalized,
         auditLogs: [
@@ -2511,6 +2753,7 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     updateAdminProfile,
     addCustomer,
     updateCustomer,
+    rateCustomer,
     archiveCustomer,
     addCustomerNote,
     addProduct,
@@ -2527,6 +2770,7 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     cancelInvoice,
     createReceipt,
     settleOutstanding,
+    allocateAdvanceToOutstanding,
     cancelReceipt,
     addExpense,
     restoreBackup,

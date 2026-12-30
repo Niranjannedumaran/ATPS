@@ -159,9 +159,11 @@ export function createDefaultAdmins(): AdminProfile[] {
       password: DEFAULT_ADMIN_PASSWORD_HASHES.rishi,
       email: 'rishi@aptsjewellers.example',
       phone: '9894211474',
-      role: 'admin',
+      // Rishi is a full owner account (complete access, same as Father).
+      role: 'owner',
+      isOwner: true,
       isActive: true,
-      permissions: ['view', 'create', 'edit', 'cancel', 'export'],
+      permissions: [...ALL_PERMISSIONS],
       createdAt: ts,
       updatedAt: ts,
     },

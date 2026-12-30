@@ -1,4 +1,5 @@
 import type { DatabaseState } from '@/types/models';
+import { recomputeInvoiceBalances } from './payments';
 
 export const BACKUP_SCHEMA_VERSION = '1.0.0';
 export const APP_VERSION = '1.0.0';
@@ -179,6 +180,8 @@ export function mergeDatabaseStates(
   const paymentReversals = mergeById(current.paymentReversals, incoming.paymentReversals);
   const expenses = mergeById(current.expenses, incoming.expenses);
   const auditLogs = mergeById(current.auditLogs, incoming.auditLogs);
+  const qrTokens = mergeById(current.qrTokens ?? [], incoming.qrTokens ?? []);
+  const qrAccessLogs = mergeById(current.qrAccessLogs ?? [], incoming.qrAccessLogs ?? []);
 
   const addedTotal =
     admins.added +
@@ -197,6 +200,10 @@ export function mergeDatabaseStates(
     receipts.skipped +
     expenses.skipped;
 
+  // Reconcile invoice paid/balance/status from the merged receipts so an older
+  // local invoice snapshot can't keep a stale balance after newer receipts merge.
+  const reconciledInvoices = recomputeInvoiceBalances(invoices.merged, receipts.merged);
+
   return {
     addedTotal,
     skippedTotal,
@@ -211,11 +218,13 @@ export function mergeDatabaseStates(
       metalRates: metalRates.merged,
       rateHistory: rateHistory.merged,
       estimates: estimates.merged,
-      invoices: invoices.merged,
+      invoices: reconciledInvoices,
       receipts: receipts.merged,
       paymentReversals: paymentReversals.merged,
       expenses: expenses.merged,
       auditLogs: auditLogs.merged,
+      qrTokens: qrTokens.merged,
+      qrAccessLogs: qrAccessLogs.merged,
       sequences: {
         financialYear: current.sequences.financialYear,
         customerSeq: Math.max(current.sequences.customerSeq, incoming.sequences?.customerSeq ?? 0),

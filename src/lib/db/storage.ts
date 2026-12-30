@@ -1,7 +1,9 @@
 import type { DatabaseState } from '@/types/models';
 import { todayISO } from '@/lib/utils';
 import { reconcileCustomerSequences } from '@/lib/domain/numbering';
+import { normalizeStars } from '@/lib/domain/customerRatings';
 import {
+  ALL_PERMISSIONS,
   createInitialEmptyDatabase,
   DEFAULT_ADMIN_PASSWORD_HASHES,
   DEFAULT_PAYMENT_HANDLERS,
@@ -54,8 +56,21 @@ export function normalizeDatabaseState(result: DatabaseState): DatabaseState {
     // Upgrade legacy plaintext first-run passwords to their salted hash on load.
     const isLegacyPlainDefault =
       Boolean(defaultHash) && storedPassword === `${username}@123`;
+    // Father (Admin 01) and Rishi (Admin 02) are the two full owner accounts
+    // for this shop. Guarantee complete access even on pre-existing cloud/local
+    // records created before Rishi was granted owner rights.
+    const identity = `${base.id ?? ''} ${base.code ?? ''} ${username} ${(base.displayName ?? '').toLowerCase()}`;
+    const isFullAccessPrincipal =
+      base.id === 'admin-01' ||
+      base.id === 'admin-02' ||
+      username === 'father' ||
+      username === 'rishi' ||
+      /\b(father|rishi)\b/.test(identity);
     return {
       ...base,
+      ...(isFullAccessPrincipal
+        ? { role: 'owner' as const, isOwner: true, permissions: [...ALL_PERMISSIONS] }
+        : {}),
       // Only the four known first-run accounts get their hashed initial password
       // backfilled; unknown accounts without a password stay locked until reset.
       password: isLegacyPlainDefault
@@ -103,9 +118,14 @@ export function normalizeDatabaseState(result: DatabaseState): DatabaseState {
     qrTokens: result.qrTokens ?? [],
     qrAccessLogs: result.qrAccessLogs ?? [],
   };
+  const customersWithStars = withNormalizedBase.customers.map((c) => ({
+    ...c,
+    loyaltyStars: normalizeStars(c.loyaltyStars) || undefined,
+    behaviourStars: normalizeStars(c.behaviourStars) || undefined,
+  }));
   return {
     ...withNormalizedBase,
-    customers: reconcileCustomerSequences(withNormalizedBase),
+    customers: reconcileCustomerSequences({ ...withNormalizedBase, customers: customersWithStars }),
   };
 }
 

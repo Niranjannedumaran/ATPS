@@ -108,7 +108,11 @@ export const DashboardPage: React.FC = () => {
     else if (range === '30d') cutoff.setDate(cutoff.getDate() - 29);
     else if (range === 'month') cutoff.setDate(1);
     else cutoff.setFullYear(2000);
-    const cutoffStr = cutoff.toISOString().slice(0, 10);
+    // Format in LOCAL time: toISOString() is UTC and shifts the cutoff back one
+    // day during early-morning IST, which leaked the previous day/month in.
+    const cutoffStr = `${cutoff.getFullYear()}-${String(cutoff.getMonth() + 1).padStart(2, '0')}-${String(
+      cutoff.getDate()
+    ).padStart(2, '0')}`;
 
     const map = new Map<string, { date: string; sales: number; collections: number }>();
     for (const inv of db.invoices) {

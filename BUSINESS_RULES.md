@@ -82,20 +82,46 @@
 - Payment statuses: `unpaid`, `partially_paid`, `paid`, `overpaid`.
 - Invoice allocations must reference an issued invoice of the same customer and cannot exceed its current balance due.
 - Receipts may optionally store admin-entered manual gold/silver rates and a note; these are recorded on the receipt/print only and do not mutate daily rates or invoice valuations.
+- Receipt balance snapshots are **customer-level**: `previousBalance` is the sum of all open issued-invoice balances before the receipt, and `remainingBalance` subtracts the total **allocated** amount (not unallocated advance). `allocatedAmount` records the sum of allocations; any excess received is advance credit.
 - Daily rate editing/deletion, expiry, rate deletion, and receipts with manual rates are all captured in the audit log.
 
 ## 8. Inventory Ledger Rule
 - Stock changes are always recorded as immutable `inventory_movements` entries (`stock_in`, `sale`, `return`, `exchange`, `adjustment`).
 - Editing an invoice does **not** double-deduct stock. Only newly added/removed quantities produce adjustment deltas.
 
-## 9. Clear / Settle Outstanding Rule
-- Customers, invoices, invoice history, and the Outstanding report each provide a **Clear / Settle** action that records a full-payment, audited receipt.
-- Settlement covers either a single selected invoice or every open issued invoice for the customer; allocations are computed in paise and equal the exact total balance so no dues or rounding differences remain.
-- A Responsible Admin (Admin 01-04) must be manually selected before the settlement receipt can be saved. The generated receipt is linked to the customer and invoices, updates invoice balances atomically, and appears in the customer timeline and audit log.
-- Paid, cancelled, other-customer, or non-existent invoices cannot be settled.
+## 9. Clear / Settle Outstanding Rule (Full & Partial)
+- Customers, invoices, invoice history, and the Outstanding report each provide a **Settle** action that records an audited receipt. The modal supports two modes:
+  - **Full Settlement** — clears either one selected invoice or every open issued invoice for the customer; allocations equal the exact total balance so no dues or rounding differences remain.
+  - **Partial Payment** — the admin enters any positive amount up to the targeted outstanding. The amount is allocated **oldest invoice first** (by invoice date, then original order), partially paying the oldest bill before moving to the next. The modal shows a live per-invoice allocation preview, total allocated, invoice count and remaining due.
+- Allocation math is integer-paise safe (`computeSettlementAllocations`). Zero, negative, non-finite, or above-outstanding amounts are rejected before a receipt is created.
+- A Responsible Admin (Admin 01-04) must be manually selected before the settlement receipt can be saved. The generated receipt is linked to the customer and invoices (one allocation row per bill), updates invoice balances atomically, and appears in the customer timeline and audit log.
+- Paid, cancelled, other-customer, or non-existent invoices cannot be settled. A partial settlement leaves untouched/partially-paid invoices open with reduced balances.
+
+## 9A. Customer Quality Star Ratings
+- Admins assign two independent 1–5 star dimensions per customer: **Loyalty** (repeat business/trust) and **Behaviour** (conduct/cooperation/payment discipline). `0`/blank means **Unrated**; clicking a lit star again clears it.
+- Star values are normalized to integers 0–5 on save and on backup restore; invalid values are rejected by central validation (`validateCustomerProfile` / `validateStarPatch`). The legacy free-text `ratingStatus` (Excellent/Good/Normal) is preserved unchanged.
+- Customers list supports quality filtering (VIP 4.5+, Good 3.5+, Average/Watch, Rated, Unrated) and sorting by quality score; CSV export includes both star columns and the quality tier. Customer Detail allows inline editing and logs a `rating_updated` timeline event plus an audit entry.
+- Quality score is the average of the dimensions actually rated; unrated customers sort below all rated customers.
 
 ## 10. Visual Analytics & Input Rules
 - Dashboards, reports, customer profiles, and inventory use live data charts: invoice payment status, metal-wise sales mix, top outstanding customers, daily sales vs collections, purity/metal sales, HSN tax mix, admin collections vs sales, collections by payment method, customer purchases vs payments, and stock by category. Empty data states are shown explicitly.
 - Numeric inputs clear to blank/zero without forcing a minimum. Invalid or negative values are preserved in editing so validation surfaces a visible error instead of silently coercing them to zero (blank always clears to 0).
 - Billing and estimate builders allow removing any line item, including the last one, and show an explicit empty state with an Add Item action; documents with zero line items cannot be saved.
 - New billing drafts from a customer reset the customer, date, place of supply, consignee, exchange, payment and quick-customer inputs so no stale values carry across sessions.
+
+## 11. Audit Hardening & Data-Integrity Rules
+- **Advance / on-account credit is never lost.** A receipt's unallocated amount (`amountReceived − Σallocations`) is advance credit. Customer Detail provides **Adjust Advance Against Dues**, which allocates existing advance receipts to open invoices oldest-first (oldest advance receipt first), merges allocations per invoice, recomputes balances, and writes timeline + audit entries. New settlement money and existing advance are separate operations.
+- **Invoices with valid receipts cannot be cancelled.** Reverse/cancel the linked receipts first; cancellation then zeroes stale paid snapshots and releases the source estimate back to `approved` (clearing its conversion link) so the quotation can be corrected and re-converted.
+- **Backup merge/restore reconciles money.** After merging or restoring, every invoice's `paidAmount`, `balanceDue`, `overpaidAmount` and `paymentStatus` are recomputed from valid receipts (`recomputeInvoiceBalances`), so stale invoice snapshots can't survive newer receipts. Merges also preserve `qrTokens` and `qrAccessLogs`.
+- **Inventory cannot go negative.** Manual out-movements exceeding on-hand quantity are rejected; invoice-sale ledger quantity is clamped to actual available stock so the movement ledger always reconciles with catalogue stock.
+- **Line discount cannot exceed line value** (metal + wastage + labour + stone + other); oversized discounts are rejected instead of being floored while still reported in full.
+- **Billing "Collect Now" rejects amounts above the invoice total**; excess payment should be recorded as an advance receipt.
+- **CSV exports neutralize formula injection** (`= + - @` and leading tab/CR on non-numeric text) and `exportToCsv` returns whether a file was produced so the UI never shows a success toast for an empty export.
+- **Dashboard date windows use local dates** (not UTC `toISOString()`), preventing the early-morning IST off-by-one that leaked the previous day/month.
+- **GST document numbers never truncate the sequence segment** when compacting long prefixes/codes, so consecutive numbers stay unique; document prefix inputs are capped at 6 characters.
+- **Receipt search null-guards** legacy/merged snapshot names; the Reports date range is explicitly scoped to Sales/Collections (the Outstanding tab is live as-of-today); the PAID invoice filter includes overpaid invoices.
+- **Settings form re-syncs after Restore** so a later Save cannot clobber restored shop/GST/bank/numbering configuration; Expense and Inventory movement forms fully reset after save/open.
+
+## 12. Administrator Access
+- **Father (Admin 01) and Rishi (Admin 02) are full owner accounts** with every permission (`view, create, edit, delete, cancel, export, manage_settings, manage_admins`). The owner role bypasses permission checks.
+- The full-access grant is enforced on data normalization for the Father/Rishi identities (id `admin-01`/`admin-02`, username or name `father`/`rishi`), so existing cloud/local workspaces receive it automatically; Wife and Jeeva retain their configured roles.

@@ -111,7 +111,13 @@ export const InventoryPage: React.FC = () => {
             variant="gold"
             size="sm"
             onClick={() => {
+              // Reset the full movement form so a previous large out-movement
+              // can't be repeated with one accidental Enter.
               setProductId(db.products[0]?.id ?? '');
+              setMovementType('stock_in');
+              setQuantityDelta(1);
+              setWeightDelta(0);
+              setRemarks('');
               setModalOpen(true);
             }}
           >

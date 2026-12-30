@@ -105,7 +105,13 @@ export const SettingsPage: React.FC = () => {
 
   const handleRestore = () => {
     if (!backupPreview?.valid || !backupPreview.payload) return;
+    const restoredSettings = backupPreview.payload.data.settings;
     restoreBackup(backupPreview.payload.data);
+    // Re-sync the open settings form with the restored configuration so a later
+    // Save cannot silently clobber restored shop/GST/bank/numbering fields.
+    if (restoredSettings) {
+      setForm((f) => ({ ...f, ...restoredSettings }));
+    }
     setBackupPreview(null);
     toast.success('Full backup restored safely.');
   };
@@ -230,20 +236,21 @@ export const SettingsPage: React.FC = () => {
               <Field label="Financial Year">
                 <Input value={form.financialYear} onChange={(e) => setForm((f) => ({ ...f, financialYear: e.target.value }))} />
               </Field>
-              <Field label="Invoice Prefix">
-                <Input value={form.invoicePrefix} onChange={(e) => setForm((f) => ({ ...f, invoicePrefix: e.target.value.toUpperCase() }))} />
+              <Field label="Invoice Prefix" hint="Max 6 letters; GST number stays within 16 chars.">
+                <Input maxLength={6} value={form.invoicePrefix} onChange={(e) => setForm((f) => ({ ...f, invoicePrefix: e.target.value.toUpperCase() }))} />
               </Field>
               <Field label="Order Ref Prefix">
                 <Input
+                  maxLength={6}
                   value={form.orderPrefix ?? 'ORD'}
                   onChange={(e) => setForm((f) => ({ ...f, orderPrefix: e.target.value.toUpperCase() }))}
                 />
               </Field>
               <Field label="Estimate Prefix">
-                <Input value={form.estimatePrefix} onChange={(e) => setForm((f) => ({ ...f, estimatePrefix: e.target.value.toUpperCase() }))} />
+                <Input maxLength={6} value={form.estimatePrefix} onChange={(e) => setForm((f) => ({ ...f, estimatePrefix: e.target.value.toUpperCase() }))} />
               </Field>
               <Field label="Receipt Prefix">
-                <Input value={form.receiptPrefix} onChange={(e) => setForm((f) => ({ ...f, receiptPrefix: e.target.value.toUpperCase() }))} />
+                <Input maxLength={6} value={form.receiptPrefix} onChange={(e) => setForm((f) => ({ ...f, receiptPrefix: e.target.value.toUpperCase() }))} />
               </Field>
               <Field label="Default GST %">
                 <Input

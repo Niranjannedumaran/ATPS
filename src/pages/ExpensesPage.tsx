@@ -48,8 +48,28 @@ export const ExpensesPage: React.FC = () => {
     return { totalAll, totalMonth, totalToday };
   }, [db.expenses]);
 
+  const resetForm = () => {
+    setCategory('Rent');
+    setDescription('');
+    setAmount(0);
+    setPaymentMethod('cash');
+    setExpenseDate(todayISO());
+    setVendor('');
+    setResponsibleAdminId('');
+    setRemarks('');
+  };
+
+  const openCreate = () => {
+    resetForm();
+    setModalOpen(true);
+  };
+
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!Number.isFinite(amount) || amount <= 0) {
+      toast.error('Enter a valid expense amount greater than zero.');
+      return;
+    }
     const res = addExpense({
       category,
       description,
@@ -66,10 +86,7 @@ export const ExpensesPage: React.FC = () => {
     }
     toast.success(`Logged expense ${res.expense?.expenseNumber}.`);
     setModalOpen(false);
-    setDescription('');
-    setAmount(0);
-    setVendor('');
-    setRemarks('');
+    resetForm();
   };
 
   return (
@@ -78,7 +95,7 @@ export const ExpensesPage: React.FC = () => {
         title="Shop Expenses"
         description="Track operational expenses separately from customer payment receipts."
         actions={
-          <Button variant="gold" size="sm" onClick={() => setModalOpen(true)}>
+          <Button variant="gold" size="sm" onClick={openCreate}>
             <Plus className="w-3.5 h-3.5" /> Record Expense
           </Button>
         }

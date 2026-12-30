@@ -132,7 +132,7 @@ html.dark {
 /* A4 Print Engine */
 @page {
   size: A4 portrait;
-  margin: 5mm;
+  margin: 6mm;
 }
 
 @media print {
@@ -157,20 +157,30 @@ html.dark {
     display: block !important;
   }
 
+  /* The fixed full-screen overlay becomes normal document flow when printing. */
+  .print-overlay-root {
+    position: static !important;
+    display: block !important;
+    overflow: visible !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+  }
+
   .print-sheet {
     box-shadow: none !important;
+    border: none !important;
+    border-radius: 0 !important;
     margin: 0 auto !important;
     width: 100% !important;
     max-width: none !important;
     background: #ffffff !important;
     color: #111827 !important;
     overflow: visible !important;
-    zoom: 0.86;
-    break-inside: avoid;
-    page-break-inside: avoid;
-    page-break-after: avoid;
+    zoom: 0.9;
   }
 
+  /* Never force the whole (possibly multi-page) sheet onto one page; only
+     compact blocks are kept together. */
   .print-break-avoid {
     break-inside: avoid;
     page-break-inside: avoid;
@@ -180,10 +190,28 @@ html.dark {
     display: table-header-group;
   }
 
+  tfoot {
+    display: table-footer-group;
+  }
+
   tr {
     break-inside: avoid;
     page-break-inside: avoid;
   }
+
+  img {
+    break-inside: avoid;
+  }
+}
+
+/* On screen, give document sheets a refined paper edge. */
+.print-sheet {
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+.print-sheet table {
+  font-variant-numeric: tabular-nums;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -34,7 +34,12 @@ export const InvoicesPage: React.FC = () => {
   const filtered = useMemo(() => {
     return db.invoices.filter((inv) => {
       if (statusFilter === 'CANCELLED' && inv.status !== 'cancelled') return false;
-      if (statusFilter === 'PAID' && (inv.status === 'cancelled' || inv.paymentStatus !== 'paid')) return false;
+      if (
+        statusFilter === 'PAID' &&
+        (inv.status === 'cancelled' ||
+          (inv.paymentStatus !== 'paid' && inv.paymentStatus !== 'overpaid'))
+      )
+        return false;
       if (statusFilter === 'PENDING' && (inv.status === 'cancelled' || inv.balanceDue <= 0)) return false;
       if (!query) return true;
       return (

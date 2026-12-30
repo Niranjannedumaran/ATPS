@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Plus, Wallet, Printer, Ban, Search } from 'lucide-react';
+import { Plus, Wallet, Printer, Ban, Search, CheckCircle2 } from 'lucide-react';
 import { useCrm } from '@/context/CrmContext';
 import { useToast } from '@/context/ToastContext';
 import {
@@ -236,9 +236,26 @@ export const ReceiptsPage: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
-                {filtered.map((r) => (
-                  <tr key={r.id} className="hover:bg-subtle/40">
-                    <td className="px-4 py-2.5 font-semibold text-brand">{r.receiptNumber}</td>
+                {filtered.map((r) => {
+                  const allocated = r.allocations.reduce((s, a) => s + a.allocatedAmount, 0);
+                  const unallocated = Math.max(0, r.amountReceived - allocated);
+                  const receiptDone = r.status === 'valid' && unallocated <= 0.001 && allocated > 0;
+                  return (
+                  <tr
+                    key={r.id}
+                    className={`hover:bg-subtle/40 ${
+                      r.status === 'cancelled'
+                        ? 'opacity-55'
+                        : receiptDone
+                        ? 'bg-success-soft/25 hover:bg-success-soft/45'
+                        : ''
+                    }`}
+                  >
+                    <td className="px-4 py-2.5 font-semibold text-brand">
+                      <span className={r.status === 'cancelled' ? 'line-through decoration-danger/60' : ''}>
+                        {r.receiptNumber}
+                      </span>
+                    </td>
                     <td className="px-4 py-2.5 tabular-nums">{formatDateIN(r.receiptDate)}</td>
                     <td className="px-4 py-2.5 font-medium">{r.customerName}</td>
                     <td className="px-4 py-2.5 text-ink-secondary">{r.primaryInvoiceNumber || 'On Account'}</td>
@@ -251,9 +268,23 @@ export const ReceiptsPage: React.FC = () => {
                       {formatINR(r.amountReceived)}
                     </td>
                     <td className="px-4 py-2.5">
-                      <Badge tone={r.status === 'valid' ? 'success' : 'danger'}>
-                        {r.status === 'valid' ? 'Valid' : 'Reversed'}
-                      </Badge>
+                      <div className="flex flex-col items-start gap-1">
+                        <Badge tone={r.status === 'valid' ? 'success' : 'danger'}>
+                          {r.status === 'valid' ? 'Valid' : 'Reversed'}
+                        </Badge>
+                        {r.status === 'valid' &&
+                          (r.allocations.length === 0 ? (
+                            <Badge tone="gold">Advance / On-Account</Badge>
+                          ) : unallocated > 0.01 ? (
+                            <Badge tone="warning">
+                              Part Allocated · {formatINR(unallocated, { decimals: 0 })} adv.
+                            </Badge>
+                          ) : (
+                            <Badge tone="success">
+                              <CheckCircle2 className="w-3 h-3 mr-0.5" /> Fully Allocated
+                            </Badge>
+                          ))}
+                      </div>
                     </td>
                     <td className="px-4 py-2.5 text-right">
                       <div className="inline-flex items-center gap-1">
@@ -268,7 +299,8 @@ export const ReceiptsPage: React.FC = () => {
                       </div>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>

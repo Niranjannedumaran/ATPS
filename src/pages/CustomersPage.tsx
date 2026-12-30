@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Plus, Search, Download, User, Archive, RotateCcw, Eye, BadgeCheck, Star } from 'lucide-react';
+import { Plus, Search, Download, User, Archive, RotateCcw, Eye, BadgeCheck, Star, CheckCircle2 } from 'lucide-react';
 import { useCrm } from '@/context/CrmContext';
 import { useToast } from '@/context/ToastContext';
 import {
@@ -353,8 +353,14 @@ export const CustomersPage: React.FC = () => {
               <tbody className="divide-y divide-line">
                 {filtered.map((c) => {
                   const st = customerStats.get(c.id) ?? { lifetime: 0, outstanding: 0, count: 0 };
+                  const isSettled = st.count > 0 && st.outstanding <= 0.001;
                   return (
-                    <tr key={c.id} className="hover:bg-subtle/40">
+                    <tr
+                      key={c.id}
+                      className={`hover:bg-subtle/40 ${
+                        c.archived ? 'opacity-50' : isSettled ? 'bg-success-soft/20 hover:bg-success-soft/40' : ''
+                      }`}
+                    >
                       <td className="px-4 py-2.5 font-medium text-brand tabular-nums">
                         {c.customerCode}
                       </td>
@@ -391,9 +397,16 @@ export const CustomersPage: React.FC = () => {
                         {formatINR(st.lifetime, { decimals: 0 })}
                       </td>
                       <td className="px-4 py-2.5 text-right font-medium tabular-nums">
-                        <span className={st.outstanding > 0 ? 'text-danger' : 'text-ink-muted'}>
-                          {formatINR(st.outstanding, { decimals: 0 })}
-                        </span>
+                        <div className="flex flex-col items-end gap-0.5">
+                          <span className={st.outstanding > 0 ? 'text-danger' : 'text-success'}>
+                            {formatINR(st.outstanding, { decimals: 0 })}
+                          </span>
+                          {isSettled && (
+                            <span className="inline-flex items-center gap-0.5 rounded-full bg-success-soft px-1.5 py-px text-[9px] font-bold uppercase tracking-wide text-success">
+                              <CheckCircle2 className="w-2.5 h-2.5" /> Settled
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="px-4 py-2.5 tabular-nums text-ink-muted">
                         {formatDateIN(c.createdAt)}

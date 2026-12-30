@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Printer, X, Diamond, ExternalLink, RefreshCw, Ban, Share2, Copy } from 'lucide-react';
+import { Printer, X, Diamond, ExternalLink, RefreshCw, Ban, Share2, Copy, CheckCircle2 } from 'lucide-react';
 import { useCrm } from '@/context/CrmContext';
 import { useToast } from '@/context/ToastContext';
 import { Button } from '@/components/ui/Primitives';
@@ -804,6 +804,25 @@ export const PrintOverlays: React.FC = () => {
                   </tr>
                 </tbody>
               </table>
+              <div className="flex items-center justify-end border-t border-dashed border-slate-200 bg-slate-50/70 px-3 py-2">
+                {invoice.status === 'cancelled' ? (
+                  <span className="inline-block -rotate-2 rounded-md border-[2.5px] border-rose-700/80 px-2.5 py-0.5 text-[13px] font-black uppercase tracking-[0.2em] text-rose-700/90 [print-color-adjust:exact]">
+                    Cancelled
+                  </span>
+                ) : invoice.balanceDue <= 0.001 ? (
+                  <span className="inline-flex items-center gap-1 -rotate-2 rounded-md border-[2.5px] border-emerald-700/80 px-2.5 py-0.5 text-[13px] font-black uppercase tracking-[0.2em] text-emerald-700/90 [print-color-adjust:exact]">
+                    <CheckCircle2 className="w-3.5 h-3.5" /> Paid
+                  </span>
+                ) : invoice.paidAmount > 0 ? (
+                  <span className="inline-block -rotate-2 rounded-md border-[2.5px] border-[#a67c2e]/80 px-2.5 py-0.5 text-[12px] font-black uppercase tracking-[0.18em] text-[#8c6b2f] [print-color-adjust:exact]">
+                    Partially Paid
+                  </span>
+                ) : (
+                  <span className="inline-block rounded-md border border-slate-300 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.18em] text-slate-500">
+                    Unpaid
+                  </span>
+                )}
+              </div>
               </div>
             </div>
           </div>
@@ -941,8 +960,23 @@ export const PrintOverlays: React.FC = () => {
                     {amountToIndianWords(receipt.amountReceived)}
                   </div>
                 </div>
-                <div className="text-[25px] leading-none font-extrabold text-[#f2dca6] tabular-nums pl-5 border-l border-white/20 whitespace-nowrap">
-                  {formatINR(receipt.amountReceived)}
+                <div className="flex flex-col items-end gap-1.5 pl-5 border-l border-white/20">
+                  {receipt.status === 'cancelled' ? (
+                    <span className="inline-block -rotate-2 rounded border-2 border-rose-300/90 px-2 py-px text-[10px] font-black uppercase tracking-[0.2em] text-rose-200 [print-color-adjust:exact]">
+                      Reversed
+                    </span>
+                  ) : receipt.remainingBalance !== undefined && receipt.remainingBalance <= 0.001 ? (
+                    <span className="inline-flex items-center gap-1 -rotate-2 rounded border-2 border-emerald-300/90 px-2 py-px text-[10px] font-black uppercase tracking-[0.2em] text-emerald-200 [print-color-adjust:exact]">
+                      <CheckCircle2 className="w-3 h-3" /> Settled
+                    </span>
+                  ) : (
+                    <span className="inline-block -rotate-2 rounded border-2 border-[#e6cd92]/80 px-2 py-px text-[10px] font-black uppercase tracking-[0.2em] text-[#f2dca6] [print-color-adjust:exact]">
+                      Received
+                    </span>
+                  )}
+                  <div className="text-[25px] leading-none font-extrabold text-[#f2dca6] tabular-nums whitespace-nowrap">
+                    {formatINR(receipt.amountReceived)}
+                  </div>
                 </div>
               </div>
             </div>

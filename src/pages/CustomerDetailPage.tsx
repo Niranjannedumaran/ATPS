@@ -9,6 +9,9 @@ import {
   MessageSquare,
   BadgeCheck,
   TrendingUp,
+  CheckCircle2,
+  Circle,
+  CalendarClock,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -35,7 +38,7 @@ import {
   Select,
 } from '@/components/ui/Primitives';
 import { formatINR } from '@/lib/domain/money';
-import { formatDateIN, formatDateTimeIN } from '@/lib/utils';
+import { formatDateIN, formatDateTimeIN, todayISO } from '@/lib/utils';
 import { SettleOutstandingModal } from '@/components/customers/SettleOutstandingModal';
 import { StarRating } from '@/components/customers/StarRating';
 import {
@@ -54,6 +57,7 @@ export const CustomerDetailPage: React.FC = () => {
     setPrintInvoiceId,
     setPrintReceiptId,
     addCustomerNote,
+    toggleNoteComplete,
     rateCustomer,
     allocateAdvanceToOutstanding,
   } = useCrm();
@@ -62,6 +66,7 @@ export const CustomerDetailPage: React.FC = () => {
   const [tab, setTab] = useState<TabKey>('invoices');
   const [noteType, setNoteType] = useState<'note' | 'follow_up' | 'call' | 'visit'>('note');
   const [noteContent, setNoteContent] = useState('');
+  const [followUpDate, setFollowUpDate] = useState('');
   const [settleTarget, setSettleTarget] = useState<{ invoiceId?: string } | null>(null);
   const [confirmAdvance, setConfirmAdvance] = useState(false);
 
@@ -143,9 +148,17 @@ export const CustomerDetailPage: React.FC = () => {
   const handleAddNote = (e: React.FormEvent) => {
     e.preventDefault();
     if (!noteContent.trim()) return;
-    addCustomerNote(customer.id, noteType, noteContent);
+    addCustomerNote(
+      customer.id,
+      noteType,
+      noteContent,
+      noteType === 'follow_up' && followUpDate ? followUpDate : undefined
+    );
     setNoteContent('');
-    toast.success('Follow-up note added to customer timeline.');
+    setFollowUpDate('');
+    toast.success(
+      noteType === 'follow_up' ? 'Follow-up scheduled and added to timeline.' : 'Note added to customer timeline.'
+    );
   };
 
   const handleAdjustAdvance = () => {
@@ -414,8 +427,22 @@ export const CustomerDetailPage: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-line">
-                  {invoices.map((inv) => (
-                    <tr key={inv.id} className="hover:bg-subtle/40">
+                  {invoices.map((inv) => {
+                    const invPaid =
+                      inv.status === 'issued' && inv.balanceDue <= 0.001 && inv.paidAmount > 0;
+                    return (
+                    <tr
+                      key={inv.id}
+                      className={`hover:bg-subtle/40 ${
+                        inv.status === 'cancelled'
+                          ? 'opacity-50'
+                          : invPaid
+                          ? 'bg-success-soft/25'
+                          : inv.paidAmount > 0
+                          ? 'bg-warning-soft/20'
+                          : ''
+                      }`}
+                    >
                       <td className="px-4 py-2.5">
                         <button type="button" onClick={() => setPrintInvoiceId(inv.id)} className="font-medium text-brand hover:underline cursor-pointer">
                           {inv.invoiceNumber}
@@ -426,8 +453,8 @@ export const CustomerDetailPage: React.FC = () => {
                       <td className="px-4 py-2.5 text-right tabular-nums">{inv.totalNetWeight.toFixed(3)} g</td>
                       <td className="px-4 py-2.5 text-right font-medium tabular-nums">{formatINR(inv.grandTotal)}</td>
                       <td
-                        className={`px-4 py-2.5 text-right font-medium tabular-nums ${
-                          inv.balanceDue > 0 ? 'text-danger' : 'text-ink-muted'
+                        className={`px-4 py-2.5 text-right font-semibold tabular-nums ${
+                          inv.balanceDue > 0 ? 'text-danger' : 'text-success'
                         }`}
                       >
                         {formatINR(inv.balanceDue)}
@@ -457,7 +484,8 @@ export const CustomerDetailPage: React.FC = () => {
                         )}
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -482,11 +510,42 @@ export const CustomerDetailPage: React.FC = () => {
                 </thead>
                 <tbody className="divide-y divide-line">
                   {estimates.map((e) => (
-                    <tr key={e.id}>
-                      <td className="px-4 py-2.5 font-medium">{e.estimateNumber}</td>
+                    <tr
+                      key={e.id}
+                      className={
+                        e.status === 'converted'
+                          ? 'bg-success-soft/25'
+                          : e.status === 'rejected' || e.status === 'expired'
+                          ? 'opacity-55'
+                          : ''
+                      }
+                    >
+                      <td className="px-4 py-2.5 font-medium">
+                        {e.status === 'converted' && e.convertedInvoiceId ? (
+                          <button
+                            type="button"
+                            onClick={() => setPrintInvoiceId(e.convertedInvoiceId!)}
+                            className="inline-flex items-center gap-1.5 text-brand hover:underline cursor-pointer"
+                            title={`View invoice ${e.convertedInvoiceNumber ?? ''}`}
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5 text-success" />
+                            {e.estimateNumber}
+                          </button>
+                        ) : (
+                          e.estimateNumber
+                        )}
+                      </td>
                       <td className="px-4 py-2.5 tabular-nums">{formatDateIN(e.estimateDate)}</td>
                       <td className="px-4 py-2.5 text-right tabular-nums">{formatINR(e.grandTotal)}</td>
-                      <td className="px-4 py-2.5"><Badge tone="gold">{e.status}</Badge></td>
+                      <td className="px-4 py-2.5">
+                        {e.status === 'converted' ? (
+                          <Badge tone="success">Converted{e.convertedInvoiceNumber ? ` · ${e.convertedInvoiceNumber}` : ''}</Badge>
+                        ) : (
+                          <Badge tone={e.status === 'rejected' || e.status === 'expired' ? 'danger' : 'gold'}>
+                            {e.status}
+                          </Badge>
+                        )}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -514,20 +573,52 @@ export const CustomerDetailPage: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-line">
-                  {receipts.map((r) => (
-                    <tr key={r.id}>
+                  {receipts.map((r) => {
+                    const allocated = r.allocations.reduce((s, a) => s + a.allocatedAmount, 0);
+                    const unallocated = Math.max(0, r.amountReceived - allocated);
+                    const fullyAllocated = r.status === 'valid' && allocated > 0 && unallocated <= 0.001;
+                    return (
+                    <tr
+                      key={r.id}
+                      className={
+                        r.status === 'cancelled'
+                          ? 'opacity-50'
+                          : fullyAllocated
+                          ? 'bg-success-soft/20'
+                          : r.allocations.length === 0
+                          ? 'bg-gold-soft/25'
+                          : ''
+                      }
+                    >
                       <td className="px-4 py-2.5">
                         <button type="button" onClick={() => setPrintReceiptId(r.id)} className="font-medium text-brand hover:underline cursor-pointer">
                           {r.receiptNumber}
                         </button>
                       </td>
                       <td className="px-4 py-2.5 tabular-nums">{formatDateIN(r.receiptDate)}</td>
-                      <td className="px-4 py-2.5 uppercase">{r.paymentMethod}</td>
+                      <td className="px-4 py-2.5 uppercase">{r.paymentMethod.replace('_', ' ')}</td>
                       <td className="px-4 py-2.5">{r.responsibleAdminName}</td>
                       <td className="px-4 py-2.5 text-right font-medium tabular-nums">{formatINR(r.amountReceived)}</td>
-                      <td className="px-4 py-2.5"><Badge tone={r.status === 'valid' ? 'success' : 'danger'}>{r.status}</Badge></td>
+                      <td className="px-4 py-2.5">
+                        <div className="flex flex-col items-start gap-1">
+                          <Badge tone={r.status === 'valid' ? 'success' : 'danger'}>
+                            {r.status === 'valid' ? 'Valid' : 'Reversed'}
+                          </Badge>
+                          {r.status === 'valid' &&
+                            (r.allocations.length === 0 ? (
+                              <Badge tone="gold">Advance</Badge>
+                            ) : unallocated > 0.01 ? (
+                              <Badge tone="warning">Part · {formatINR(unallocated, { decimals: 0 })} adv.</Badge>
+                            ) : (
+                              <Badge tone="success">
+                                <CheckCircle2 className="w-3 h-3 mr-0.5" /> Settled
+                              </Badge>
+                            ))}
+                        </div>
+                      </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -546,28 +637,97 @@ export const CustomerDetailPage: React.FC = () => {
                 <option value="call">Call</option>
                 <option value="visit">Shop Visit</option>
               </Select>
+              {noteType === 'follow_up' && (
+                <Input
+                  type="date"
+                  value={followUpDate}
+                  onChange={(e) => setFollowUpDate(e.target.value)}
+                  className="sm:w-44"
+                  aria-label="Follow-up date"
+                />
+              )}
               <Input
                 value={noteContent}
                 onChange={(e) => setNoteContent(e.target.value)}
-                placeholder="Write a follow-up note or contact diary entry..."
+                placeholder={
+                  noteType === 'follow_up'
+                    ? 'What needs to be followed up? (set a due date too)'
+                    : 'Write a contact diary entry...'
+                }
                 className="flex-1"
               />
-              <Button variant="gold" type="submit">Add Note</Button>
+              <Button variant="gold" type="submit">
+                {noteType === 'follow_up' ? 'Schedule' : 'Add Note'}
+              </Button>
             </form>
             {notes.length === 0 ? (
               <EmptyState icon={<MessageSquare className="w-5 h-5" />} title="No notes yet" description="Keep track of customer preferences, follow-up calls, and special orders." />
             ) : (
               <div className="divide-y divide-line">
-                {notes.map((n) => (
-                  <div key={n.id} className="py-3 flex justify-between gap-3 text-xs">
-                    <div>
-                      <Badge tone="neutral" className="mr-2 capitalize">{n.noteType.replace('_', ' ')}</Badge>
-                      <span className="text-ink">{n.content}</span>
-                      <div className="text-[11px] text-ink-muted mt-1">By {n.createdBy}</div>
+                {notes.map((n) => {
+                  const done = Boolean(n.completedAt);
+                  const today = todayISO();
+                  const overdue =
+                    !done && n.noteType === 'follow_up' && Boolean(n.followUpDate) && n.followUpDate! < today;
+                  const dueToday =
+                    !done && n.noteType === 'follow_up' && n.followUpDate === today;
+                  return (
+                    <div
+                      key={n.id}
+                      className={`py-3 flex items-start justify-between gap-3 text-xs ${done ? 'opacity-60' : ''}`}
+                    >
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        <button
+                          type="button"
+                          onClick={() => toggleNoteComplete(n.id, !done)}
+                          title={done ? 'Mark as pending again' : 'Mark as completed'}
+                          className="mt-0.5 shrink-0 cursor-pointer text-ink-muted hover:text-success transition-colors"
+                        >
+                          {done ? (
+                            <CheckCircle2 className="w-[18px] h-[18px] text-success" />
+                          ) : (
+                            <Circle className="w-[18px] h-[18px]" />
+                          )}
+                        </button>
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Badge tone="neutral" className="capitalize">
+                              {n.noteType.replace('_', ' ')}
+                            </Badge>
+                            {n.noteType === 'follow_up' && n.followUpDate && (
+                              <Badge tone={overdue ? 'danger' : dueToday ? 'warning' : 'info'}>
+                                <CalendarClock className="w-3 h-3 mr-0.5" />
+                                {overdue ? 'Overdue · ' : dueToday ? 'Due today · ' : 'Due · '}
+                                {formatDateIN(n.followUpDate)}
+                              </Badge>
+                            )}
+                            {done && (
+                              <Badge tone="success">
+                                <CheckCircle2 className="w-3 h-3 mr-0.5" /> Completed
+                              </Badge>
+                            )}
+                          </div>
+                          <p
+                            className={`mt-1 text-ink leading-relaxed ${
+                              done ? 'line-through decoration-ink-muted/50' : ''
+                            }`}
+                          >
+                            {n.content}
+                          </p>
+                          <div className="text-[11px] text-ink-muted mt-1">
+                            By {n.createdBy}
+                            {done && n.completedAt
+                              ? ` · Completed ${formatDateTimeIN(n.completedAt)}`
+                              : ''}
+                          </div>
+                        </div>
+                      </div>
+                      <span className="text-[11px] text-ink-muted whitespace-nowrap tabular-nums shrink-0">
+                        {formatDateTimeIN(n.createdAt)}
+                      </span>
                     </div>
-                    <span className="text-[11px] text-ink-muted whitespace-nowrap tabular-nums">{formatDateTimeIN(n.createdAt)}</span>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </CardBody>

@@ -122,6 +122,11 @@
 - **Receipt search null-guards** legacy/merged snapshot names; the Reports date range is explicitly scoped to Sales/Collections (the Outstanding tab is live as-of-today); the PAID invoice filter includes overpaid invoices.
 - **Settings form re-syncs after Restore** so a later Save cannot clobber restored shop/GST/bank/numbering configuration; Expense and Inventory movement forms fully reset after save/open.
 
+## 11A. Completion-State UI
+- Every completed state is visually explicit: paid/settled invoices get a green tint, **Done/Settled** pill and a green **PAID** stamp on the printed invoice; fully allocated receipts get a **Fully Allocated / Settled** badge and a **SETTLED** stamp; converted estimates get a green check, row tint and a one-click **Invoice** view; cancelled/reversed records are dimmed with a struck-through number and a **CANCELLED/REVERSED** stamp.
+- Partial payments show amber **Partial / Part Allocated** states; unallocated receipt money is labelled **Advance / On-Account**; archived customers are dimmed and fully-settled customers show a **Settled** pill.
+- Customer follow-ups have an optional due date, **Overdue / Due today / Due** badges, and a click-to-complete checkbox; completed follow-ups are struck through, dimmed and timestamped (and can be reopened).
+
 ## 12. Administrator Access
 - **Father (Admin 01) and Rishi (Admin 02) are full owner accounts** with every permission (`view, create, edit, delete, cancel, export, manage_settings, manage_admins`). The owner role bypasses permission checks.
 - The full-access grant is enforced on data normalization for the Father/Rishi identities (id `admin-01`/`admin-02`, username or name `father`/`rishi`), so existing cloud/local workspaces receive it automatically; Wife and Jeeva retain their configured roles.

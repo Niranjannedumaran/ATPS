@@ -144,6 +144,7 @@ interface CrmContextValue {
   ) => { ok: boolean; error?: string };
   archiveCustomer: (id: string, archived: boolean) => void;
   addCustomerNote: (customerId: string, noteType: CustomerNote['noteType'], content: string, followUpDate?: string) => void;
+  toggleNoteComplete: (noteId: string, completed: boolean) => void;
 
   addProduct: (input: Omit<Product, 'id' | 'productCode' | 'defaultNetWeight' | 'stockStatus' | 'createdAt' | 'updatedAt' | 'createdBy'>) => { ok: boolean; product?: Product; error?: string };
   updateProduct: (id: string, patch: Partial<Product>) => { ok: boolean; error?: string };
@@ -1146,6 +1147,20 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
     },
     [commit, activeAdmin]
+  );
+
+  const toggleNoteComplete = useCallback(
+    (noteId: string, completed: boolean) => {
+      commit((prev) => ({
+        ...prev,
+        customerNotes: prev.customerNotes.map((n) =>
+          n.id === noteId
+            ? { ...n, completedAt: completed ? nowISO() : null }
+            : n
+        ),
+      }));
+    },
+    [commit]
   );
 
   // --- Products & Inventory ---
@@ -2756,6 +2771,7 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     rateCustomer,
     archiveCustomer,
     addCustomerNote,
+    toggleNoteComplete,
     addProduct,
     updateProduct,
     recordInventoryMovement,

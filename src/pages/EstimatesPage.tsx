@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Plus, FileSpreadsheet, ArrowRightCircle, Copy } from 'lucide-react';
+import { Plus, FileSpreadsheet, ArrowRightCircle, Copy, CheckCircle2, FileText } from 'lucide-react';
 import { useCrm } from '@/context/CrmContext';
 import { useToast } from '@/context/ToastContext';
 import {
@@ -225,8 +225,24 @@ export const EstimatesPage: React.FC = () => {
               </thead>
               <tbody className="divide-y divide-line">
                 {db.estimates.map((est) => (
-                  <tr key={est.id} className="hover:bg-subtle/40">
-                    <td className="px-4 py-2.5 font-semibold text-brand">{est.estimateNumber}</td>
+                  <tr
+                    key={est.id}
+                    className={`hover:bg-subtle/40 ${
+                      est.status === 'converted'
+                        ? 'bg-success-soft/25 hover:bg-success-soft/45'
+                        : est.status === 'rejected' || est.status === 'expired'
+                        ? 'opacity-60'
+                        : ''
+                    }`}
+                  >
+                    <td className="px-4 py-2.5 font-semibold text-brand">
+                      <span className={est.status === 'converted' ? 'inline-flex items-center gap-1.5' : ''}>
+                        {est.status === 'converted' && (
+                          <CheckCircle2 className="w-3.5 h-3.5 text-success shrink-0" />
+                        )}
+                        {est.estimateNumber}
+                      </span>
+                    </td>
                     <td className="px-4 py-2.5">{est.customerSnapshot.fullName}</td>
                     <td className="px-4 py-2.5 tabular-nums text-ink-secondary">
                       {formatDateIN(est.estimateDate)}
@@ -256,6 +272,16 @@ export const EstimatesPage: React.FC = () => {
                     </td>
                     <td className="px-4 py-2.5 text-right">
                       <div className="inline-flex items-center gap-1.5">
+                        {est.status === 'converted' && est.convertedInvoiceId && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setPrintInvoiceId(est.convertedInvoiceId!)}
+                            title={`View invoice ${est.convertedInvoiceNumber ?? ''}`}
+                          >
+                            <FileText className="w-3.5 h-3.5 text-brand" /> Invoice
+                          </Button>
+                        )}
                         <Button
                           variant="ghost"
                           size="sm"

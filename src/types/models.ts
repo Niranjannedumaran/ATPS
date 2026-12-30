@@ -152,6 +152,8 @@ export interface CustomerNote {
   noteType: 'note' | 'follow_up' | 'call' | 'visit';
   content: string;
   followUpDate?: string;
+  /** Set when a follow-up/task is marked done; null/undefined = pending. */
+  completedAt?: string | null;
   createdBy: string;
   createdAt: string;
 }

@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { FileText, Printer, Ban, Search, Plus, BadgeCheck } from 'lucide-react';
+import { FileText, Printer, Ban, Search, Plus, BadgeCheck, CheckCircle2 } from 'lucide-react';
 import { useCrm } from '@/context/CrmContext';
 import { useToast } from '@/context/ToastContext';
 import {
@@ -130,9 +130,36 @@ export const InvoicesPage: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
-                {filtered.map((inv) => (
-                  <tr key={inv.id} className="hover:bg-subtle/40">
-                    <td className="px-4 py-2.5 font-semibold text-brand">{inv.invoiceNumber}</td>
+                {filtered.map((inv) => {
+                  const isCancelled = inv.status === 'cancelled';
+                  const isPaid =
+                    !isCancelled &&
+                    (inv.paymentStatus === 'paid' || inv.paymentStatus === 'overpaid') &&
+                    inv.balanceDue <= 0.001;
+                  const isPartial = !isCancelled && inv.balanceDue > 0.001 && inv.paidAmount > 0;
+                  return (
+                  <tr
+                    key={inv.id}
+                    className={`hover:bg-subtle/40 ${
+                      isCancelled
+                        ? 'opacity-55'
+                        : isPaid
+                        ? 'bg-success-soft/30 hover:bg-success-soft/50'
+                        : isPartial
+                        ? 'bg-warning-soft/25'
+                        : ''
+                    }`}
+                  >
+                    <td className="px-4 py-2.5 font-semibold text-brand">
+                      <span className={isCancelled ? 'line-through decoration-danger/60' : ''}>
+                        {inv.invoiceNumber}
+                      </span>
+                      {isPaid && (
+                        <span className="ml-1.5 inline-flex items-center gap-0.5 rounded-full bg-success-soft px-1.5 py-px text-[9px] font-bold uppercase tracking-wide text-success align-middle">
+                          <CheckCircle2 className="w-2.5 h-2.5" /> Done
+                        </span>
+                      )}
+                    </td>
                     <td className="px-4 py-2.5 tabular-nums text-ink-secondary">{formatDateIN(inv.invoiceDate)}</td>
                     <td className="px-4 py-2.5">
                       <button
@@ -199,7 +226,8 @@ export const InvoicesPage: React.FC = () => {
                       </div>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>

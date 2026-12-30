@@ -137,6 +137,39 @@ describe('Jewellery Valuation Engine', () => {
     expect(item.sgst).toBe(0);
   });
 
+  it('supports per-gram wastage (₹/gram × net weight)', () => {
+    const item = calculateLineItem(
+      {
+        id: '5',
+        description: 'Gold Chain',
+        metalType: 'gold',
+        quality: '22K / 916',
+        hsnCode: '7113',
+        quantity: 1,
+        grossWeight: 10,
+        stoneWeight: 0,
+        ratePerGram: 10000,
+        wastageMode: 'per_gram',
+        wastageInput: 500, // ₹500/gram × 10g = ₹5000
+        labourMode: 'flat',
+        labourInput: 0,
+        stoneCharges: 0,
+        otherCharges: 0,
+        discount: 0,
+        gstRatePercent: 3,
+        taxInclusive: false,
+      },
+      true
+    );
+    expect(item.netWeight).toBe(10);
+    expect(item.goldValue).toBe(100000);
+    expect(item.wastage).toBe(5000);
+    expect(item.taxableValue).toBe(105000);
+    expect(item.cgst).toBe(1575);
+    expect(item.sgst).toBe(1575);
+    expect(item.lineTotal).toBe(108150);
+  });
+
   it('preserves original breakdown when using manual combined override', () => {
     const item = calculateLineItem(
       {

@@ -12,7 +12,7 @@ import {
 import { isIntraStateSupply } from './gst';
 
 export type MetalType = 'gold' | 'silver' | 'platinum' | 'diamond' | 'other';
-export type WastageMode = 'flat' | 'percent_gold' | 'percent_weight';
+export type WastageMode = 'flat' | 'percent_gold' | 'percent_weight' | 'per_gram';
 export type LabourMode = 'flat' | 'percent_gold' | 'per_gram';
 export type ExchangeTaxTreatment = 'after_gst' | 'before_gst';
 
@@ -214,6 +214,8 @@ export function calculateLineItem(
   } else if (item.wastageMode === 'percent_weight') {
     const wastageGrams = netWeight * (wastageInput / 100);
     wastagePaise = mulPaise(ratePaise, wastageGrams);
+  } else if (item.wastageMode === 'per_gram') {
+    wastagePaise = mulPaise(toPaise(wastageInput), netWeight);
   }
 
   // Labour / Making

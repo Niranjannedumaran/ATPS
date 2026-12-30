@@ -275,6 +275,7 @@ export const LineItemEditor: React.FC<LineItemEditorProps> = ({
               <option value="flat">₹</option>
               <option value="percent_gold">%</option>
               <option value="percent_weight">Wt%</option>
+              <option value="per_gram">₹/g</option>
             </Select>
             <Input
               type="number"

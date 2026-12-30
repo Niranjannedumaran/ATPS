@@ -30,6 +30,7 @@ import {
   formatCustomerCode,
   formatDocNumber,
   loadDatabaseState,
+  normalizeDatabaseState,
   saveDatabaseState,
 } from '@/lib/db/storage';
 import { isSupabaseConfigured, getSupabaseConfigInfo } from '@/lib/db/supabaseClient';
@@ -57,6 +58,11 @@ import { mergeDatabaseStates } from '@/lib/domain/backup';
 import { addPaise, fromPaise, roundGrams, toPaise } from '@/lib/domain/money';
 import { generateOpaqueQrToken } from '@/lib/domain/qr';
 import { hashPassword, validateNewPassword, verifyPassword } from '@/lib/domain/security';
+import {
+  isDailyRateExpired,
+  toSafeRate,
+  validateRateInput,
+} from '@/lib/domain/dailyRates';
 
 interface BillingDraft {
   sourceEstimateId?: string;
@@ -122,7 +128,13 @@ interface CrmContextValue {
     remarks?: string;
   }) => { ok: boolean; error?: string };
 
+  saveDailyRates: (params: {
+    goldRate: number;
+    silverRate: number;
+  }) => { ok: boolean; error?: string };
+  clearDailyRates: () => { ok: boolean; error?: string };
   upsertMetalRate: (params: {
+    id?: string;
     metalType: MetalType;
     qualityLabel: string;
     purityPercent: number;
@@ -131,6 +143,7 @@ interface CrmContextValue {
     effectiveTime?: string;
     remarks?: string;
   }) => { ok: boolean; rate?: MetalRate; error?: string };
+  deleteMetalRate: (rateId: string) => { ok: boolean; error?: string };
 
   saveEstimate: (params: {
     id?: string;
@@ -179,6 +192,9 @@ interface CrmContextValue {
     splitPayments: SplitPaymentPart[];
     transactionRef?: string;
     remarks?: string;
+    manualGoldRate?: number;
+    manualSilverRate?: number;
+    manualRateNote?: string;
     responsibleAdminId: string;
     paymentHandlerId?: string;
     relatedEstimateId?: string;
@@ -277,6 +293,7 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const saved = localStorage.getItem(THEME_KEY);
     return saved === 'dark' ? 'dark' : 'light';
   });
+  const [today, setToday] = useState<string>(() => todayISO());
   const [cloudStatus, setCloudStatus] = useState<CrmContextValue['cloudStatus']>('idle');
   const [cloudMessage, setCloudMessage] = useState<string>(
     isSupabaseConfigured
@@ -315,8 +332,9 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       if (pulled.ok && pulled.state) {
         // Cloud has authoritative live data — load it and cache locally
-        setDb(pulled.state);
-        saveDatabaseState(pulled.state).catch(() => {});
+        const cloudState = normalizeDatabaseState(pulled.state);
+        setDb(cloudState);
+        saveDatabaseState(cloudState).catch(() => {});
         cloudReadyRef.current = true;
         setCloudStatus('connected');
         if (pulled.updatedAt) setLastSyncedAt(pulled.updatedAt);
@@ -353,29 +371,43 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   const commit = useCallback((updater: (prev: DatabaseState) => DatabaseState) => {
-    setDb((prev) => {
-      const next = updater(prev);
-      saveDatabaseState(next).catch((err) => {
-        console.error('Failed to persist IndexedDB cache:', err);
-      });
-      if (isSupabaseConfigured && cloudReadyRef.current) {
-        if (syncTimerRef.current) window.clearTimeout(syncTimerRef.current);
-        syncTimerRef.current = window.setTimeout(() => {
-          setCloudStatus('syncing');
-          pushStateToSupabase(next, next.admins[0]?.displayName || 'System').then((res) => {
-            if (res.ok && res.updatedAt) {
-              setLastSyncedAt(res.updatedAt);
-              setCloudStatus('connected');
-              setCloudMessage('All changes saved live to Supabase.');
-            } else {
-              setCloudStatus('error');
-              setCloudMessage(res.message);
-            }
-          });
-        }, 300);
-      }
-      return next;
+    // Compute synchronously from the latest ref so sequential actions in one handler
+    // (e.g. createInvoice -> createReceipt) see each other's results immediately.
+    const next = updater(dbRef.current);
+    dbRef.current = next;
+    setDb(next);
+    saveDatabaseState(next).catch((err) => {
+      console.error('Failed to persist IndexedDB cache:', err);
     });
+    if (isSupabaseConfigured && cloudReadyRef.current) {
+      if (syncTimerRef.current) window.clearTimeout(syncTimerRef.current);
+      syncTimerRef.current = window.setTimeout(() => {
+        setCloudStatus('syncing');
+        pushStateToSupabase(next, next.admins[0]?.displayName || 'System').then((res) => {
+          if (res.ok && res.updatedAt) {
+            setLastSyncedAt(res.updatedAt);
+            setCloudStatus('connected');
+            setCloudMessage('All changes saved live to Supabase.');
+          } else {
+            setCloudStatus('error');
+            setCloudMessage(res.message);
+          }
+        });
+      }, 300);
+    }
+  }, []);
+
+  // Keep "today" fresh so daily rates expire automatically at midnight / on focus
+  useEffect(() => {
+    const refreshToday = () => setToday(todayISO());
+    const interval = window.setInterval(refreshToday, 60_000);
+    window.addEventListener('focus', refreshToday);
+    document.addEventListener('visibilitychange', refreshToday);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('focus', refreshToday);
+      document.removeEventListener('visibilitychange', refreshToday);
+    };
   }, []);
 
   const checkCloudConnection = useCallback(async () => {
@@ -418,8 +450,10 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setCloudStatus('syncing');
     const res = await pullStateFromSupabase();
     if (res.ok && res.state) {
-      setDb(res.state);
-      await saveDatabaseState(res.state);
+      const cloudState = normalizeDatabaseState(res.state);
+      setDb(cloudState);
+      dbRef.current = cloudState;
+      await saveDatabaseState(cloudState);
       cloudReadyRef.current = true;
       setCloudStatus('connected');
       if (res.updatedAt) setLastSyncedAt(res.updatedAt);
@@ -525,6 +559,32 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
     return [log, ...state.auditLogs].slice(0, 1000);
   };
+
+  // Auto-expire yesterday's daily gold/silver rates at the start of each new day.
+  useEffect(() => {
+    if (loading) return;
+    if (!isDailyRateExpired(dbRef.current.settings, today)) return;
+    commit((prev) => {
+      if (!isDailyRateExpired(prev.settings, today)) return prev;
+      return {
+        ...prev,
+        settings: {
+          ...prev.settings,
+          dailyGoldRate: 0,
+          dailySilverRate: 0,
+          dailyRateDate: today,
+          updatedAt: nowISO(),
+        },
+        auditLogs: pushAudit(prev, {
+          entityType: 'settings',
+          entityId: prev.settings.id,
+          entityLabel: prev.settings.shopName,
+          action: 'expire',
+          summary: `Daily gold/silver rates for ${prev.settings.dailyRateDate} expired automatically and reset to default for ${today}.`,
+        }),
+      };
+    });
+  }, [loading, today, db.settings, commit, activeAdmin]);
 
   const openCustomerDetail = useCallback((customerId: string) => {
     setSelectedCustomerId(customerId);
@@ -887,11 +947,106 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [commit, activeAdmin]
   );
 
-  // --- Gold & Silver Rates ---
+  // --- Daily Gold & Silver Rates (editable/deletable, auto-expire next day) ---
+  const saveDailyRates: CrmContextValue['saveDailyRates'] = useCallback(
+    (params) => {
+      const goldErr = validateRateInput(params.goldRate, 'Gold rate');
+      if (goldErr) return { ok: false, error: goldErr };
+      const silverErr = validateRateInput(params.silverRate, 'Silver rate');
+      if (silverErr) return { ok: false, error: silverErr };
+      const gold = toSafeRate(params.goldRate);
+      const silver = toSafeRate(params.silverRate);
+      if (gold <= 0 && silver <= 0) {
+        return { ok: false, error: "Enter at least one of today's gold or silver rates." };
+      }
+      const stamp = todayISO();
+      const current = dbRef.current;
+      const hadTodayRates =
+        current.settings.dailyRateDate === stamp &&
+        (toSafeRate(current.settings.dailyGoldRate) > 0 ||
+          toSafeRate(current.settings.dailySilverRate) > 0);
+      commit((prev) => ({
+        ...prev,
+        settings: {
+          ...prev.settings,
+          dailyGoldRate: gold,
+          dailySilverRate: silver,
+          dailyRateDate: stamp,
+          updatedAt: nowISO(),
+        },
+        auditLogs: pushAudit(prev, {
+          entityType: 'rate',
+          entityId: prev.settings.id,
+          entityLabel: 'Daily Gold & Silver Rates',
+          action: hadTodayRates ? 'update' : 'create',
+          summary: `${hadTodayRates ? 'Updated' : 'Saved'} daily rates for ${stamp}: Gold ₹${gold.toLocaleString('en-IN')}/g, Silver ₹${silver.toLocaleString('en-IN')}/g (valid for ${stamp} only).`,
+        }),
+      }));
+      return { ok: true };
+    },
+    [commit, activeAdmin]
+  );
+
+  const clearDailyRates: CrmContextValue['clearDailyRates'] = useCallback(() => {
+    const stamp = todayISO();
+    const current = dbRef.current.settings;
+    const hadRates =
+      toSafeRate(current.dailyGoldRate) > 0 || toSafeRate(current.dailySilverRate) > 0;
+    if (!hadRates) {
+      return { ok: false, error: 'No daily rates are currently set.' };
+    }
+    commit((prev) => ({
+      ...prev,
+      settings: {
+        ...prev.settings,
+        dailyGoldRate: 0,
+        dailySilverRate: 0,
+        dailyRateDate: stamp,
+        updatedAt: nowISO(),
+      },
+      auditLogs: pushAudit(prev, {
+        entityType: 'rate',
+        entityId: prev.settings.id,
+        entityLabel: 'Daily Gold & Silver Rates',
+        action: 'delete',
+        summary: `Deleted daily rates (Gold ₹${toSafeRate(prev.settings.dailyGoldRate).toLocaleString('en-IN')}/g, Silver ₹${toSafeRate(prev.settings.dailySilverRate).toLocaleString('en-IN')}/g). Future items fall back to default (0) until new rates are entered.`,
+      }),
+    }));
+    return { ok: true };
+  }, [commit, activeAdmin]);
+
+  // --- Saved Quality-Wise Metal Rates ---
   const upsertMetalRate: CrmContextValue['upsertMetalRate'] = useCallback(
     (params) => {
+      const rateErr = validateRateInput(params.ratePerGram, 'Rate per gram');
+      if (rateErr) return { ok: false, error: rateErr };
       if (params.ratePerGram <= 0) return { ok: false, error: 'Rate per gram must be greater than zero.' };
+      if (!Number.isFinite(params.purityPercent) || params.purityPercent < 0 || params.purityPercent > 100) {
+        return { ok: false, error: 'Purity % must be between 0 and 100.' };
+      }
       if (!params.qualityLabel.trim()) return { ok: false, error: 'Quality label is required.' };
+
+      const current = dbRef.current;
+      const normalizedLabel = params.qualityLabel.trim().toLowerCase();
+      const existingById = params.id
+        ? current.metalRates.find((r) => r.id === params.id)
+        : undefined;
+      if (params.id && !existingById) {
+        return { ok: false, error: 'The rate you are trying to edit was not found.' };
+      }
+      const existingByKey = current.metalRates.find(
+        (r) =>
+          r.metalType === params.metalType &&
+          r.qualityLabel.trim().toLowerCase() === normalizedLabel
+      );
+      if (existingById && existingByKey && existingByKey.id !== existingById.id) {
+        return {
+          ok: false,
+          error: `A rate for "${params.qualityLabel.trim()}" (${params.metalType}) already exists.`,
+        };
+      }
+      const existingId = (existingById ?? existingByKey)?.id;
+
       let savedRate: MetalRate | undefined;
       commit((prev) => {
         const ts = nowISO();
@@ -899,14 +1054,12 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const effTime =
           params.effectiveTime ||
           new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-        const existing = prev.metalRates.find(
-          (r) =>
-            r.metalType === params.metalType &&
-            r.qualityLabel.toLowerCase() === params.qualityLabel.trim().toLowerCase()
-        );
+        const existing = existingId ? prev.metalRates.find((r) => r.id === existingId) : undefined;
         const rate: MetalRate = existing
           ? {
               ...existing,
+              metalType: params.metalType,
+              qualityLabel: params.qualityLabel.trim(),
               purityPercent: params.purityPercent,
               ratePerGram: params.ratePerGram,
               effectiveDate: effDate,
@@ -961,6 +1114,26 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         };
       });
       return { ok: true, rate: savedRate };
+    },
+    [commit, activeAdmin]
+  );
+
+  const deleteMetalRate: CrmContextValue['deleteMetalRate'] = useCallback(
+    (rateId) => {
+      const rate = dbRef.current.metalRates.find((r) => r.id === rateId);
+      if (!rate) return { ok: false, error: 'Rate not found.' };
+      commit((prev) => ({
+        ...prev,
+        metalRates: prev.metalRates.filter((r) => r.id !== rateId),
+        auditLogs: pushAudit(prev, {
+          entityType: 'rate',
+          entityId: rate.id,
+          entityLabel: rate.qualityLabel,
+          action: 'delete',
+          summary: `Deleted active ${rate.qualityLabel} rate (₹${rate.ratePerGram.toLocaleString('en-IN')}/g). Historical ledger preserved; past invoices remain unchanged.`,
+        }),
+      }));
+      return { ok: true };
     },
     [commit, activeAdmin]
   );
@@ -1024,6 +1197,8 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           totalGrossWeight: val.totalGrossWeight,
           totalStoneWeight: val.totalStoneWeight,
           totalNetWeight: val.totalNetWeight,
+          totalWastageWeight: val.totalWastageWeight,
+          totalBillableWeight: val.totalBillableWeight,
           taxableSubtotal: val.taxableSubtotal,
           cgstTotal: val.cgstTotal,
           sgstTotal: val.sgstTotal,
@@ -1185,6 +1360,8 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           totalGrossWeight: val.totalGrossWeight,
           totalStoneWeight: val.totalStoneWeight,
           totalNetWeight: val.totalNetWeight,
+          totalWastageWeight: val.totalWastageWeight,
+          totalBillableWeight: val.totalBillableWeight,
           totalGoldValue: val.totalGoldValue,
           totalWastage: val.totalWastage,
           totalLabour: val.totalLabour,
@@ -1453,6 +1630,17 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return { ok: false, error: 'Amount received must be greater than zero.' };
       }
 
+      const manualGoldErr =
+        params.manualGoldRate !== undefined
+          ? validateRateInput(params.manualGoldRate, 'Manual gold rate')
+          : null;
+      if (manualGoldErr) return { ok: false, error: manualGoldErr };
+      const manualSilverErr =
+        params.manualSilverRate !== undefined
+          ? validateRateInput(params.manualSilverRate, 'Manual silver rate')
+          : null;
+      if (manualSilverErr) return { ok: false, error: manualSilverErr };
+
       if (params.paymentMethod === 'split') {
         const splitCheck = validateSplitPayments(params.amountReceived, params.splitPayments);
         if (!splitCheck.valid) return { ok: false, error: splitCheck.error! };
@@ -1464,6 +1652,35 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ok: false,
           error: `Allocated total (₹${fromPaise(allocatedTotalPaise).toFixed(2)}) cannot exceed receipt amount.`,
         };
+      }
+
+      const allocatedByInvoice = new Map<string, number>();
+      for (const alloc of params.allocations) {
+        if (!Number.isFinite(alloc.allocatedAmount) || alloc.allocatedAmount < 0) {
+          return { ok: false, error: 'Invoice allocation must be a valid non-negative amount.' };
+        }
+        const allocatedPaise = toPaise(alloc.allocatedAmount);
+        const inv = dbRef.current.invoices.find((i) => i.id === alloc.invoiceId);
+        if (!inv) {
+          return { ok: false, error: `Invoice ${alloc.invoiceNumber} was not found.` };
+        }
+        if (inv.status !== 'issued') {
+          return { ok: false, error: `Cannot allocate payment to cancelled invoice ${inv.invoiceNumber}.` };
+        }
+        if (inv.customerId !== customer.id) {
+          return { ok: false, error: `Invoice ${inv.invoiceNumber} belongs to a different customer.` };
+        }
+        const cumulativeForInvoice = addPaise(
+          allocatedByInvoice.get(inv.id) ?? 0,
+          allocatedPaise
+        );
+        if (cumulativeForInvoice > toPaise(inv.balanceDue)) {
+          return {
+            ok: false,
+            error: `Total allocation to ${inv.invoiceNumber} cannot exceed its balance due (₹${inv.balanceDue.toFixed(2)}).`,
+          };
+        }
+        allocatedByInvoice.set(inv.id, cumulativeForInvoice);
       }
 
       let created: Receipt | undefined;
@@ -1502,6 +1719,20 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ? prev.settings.paymentHandlers?.find((h) => h.id === params.paymentHandlerId)
           : undefined;
 
+        const manualGoldRate =
+          params.manualGoldRate !== undefined && params.manualGoldRate > 0
+            ? toSafeRate(params.manualGoldRate)
+            : undefined;
+        const manualSilverRate =
+          params.manualSilverRate !== undefined && params.manualSilverRate > 0
+            ? toSafeRate(params.manualSilverRate)
+            : undefined;
+        const manualRateNote = params.manualRateNote?.trim() || undefined;
+        const manualRates =
+          manualGoldRate || manualSilverRate || manualRateNote
+            ? { goldRate: manualGoldRate, silverRate: manualSilverRate, note: manualRateNote }
+            : undefined;
+
         const receipt: Receipt = {
           id: createId(),
           receiptNumber,
@@ -1518,6 +1749,7 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           splitPayments: normalizedSplits,
           transactionRef: params.transactionRef,
           remarks: params.remarks,
+          manualRates,
           responsibleAdminId: admin.id,
           responsibleAdminCode: admin.code,
           responsibleAdminName: admin.displayName,
@@ -1686,8 +1918,9 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // --- Backup & Restore ---
   const restoreBackup = useCallback(
     (incoming: DatabaseState) => {
+      const normalized = normalizeDatabaseState(incoming);
       commit((prev) => ({
-        ...incoming,
+        ...normalized,
         auditLogs: [
           {
             id: createId(),
@@ -1695,11 +1928,11 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             entityId: 'restore',
             entityLabel: 'JSON Restore',
             action: 'restore',
-            summary: `Restored full backup (${incoming.customers.length} customers, ${incoming.invoices.length} invoices, ${incoming.receipts.length} receipts).`,
+            summary: `Restored full backup (${normalized.customers.length} customers, ${normalized.invoices.length} invoices, ${normalized.receipts.length} receipts).`,
             performedBy: activeAdmin.displayName,
             createdAt: nowISO(),
           },
-          ...(incoming.auditLogs ?? prev.auditLogs),
+          ...(normalized.auditLogs ?? prev.auditLogs),
         ],
       }));
     },
@@ -1709,8 +1942,10 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const mergeBackup = useCallback(
     (incoming: DatabaseState) => {
       const result = mergeDatabaseStates(dbRef.current, incoming);
+      // Normalize the merged state too (e.g. legacy admins / undated legacy daily rates).
+      const normalized = normalizeDatabaseState(result.next);
       commit(() => ({
-        ...result.next,
+        ...normalized,
         auditLogs: [
           {
             id: createId(),
@@ -1722,7 +1957,7 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             performedBy: activeAdmin.displayName,
             createdAt: nowISO(),
           },
-          ...result.next.auditLogs,
+          ...normalized.auditLogs,
         ],
       }));
       return { addedTotal: result.addedTotal, skippedTotal: result.skippedTotal };
@@ -1858,7 +2093,10 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     addProduct,
     updateProduct,
     recordInventoryMovement,
+    saveDailyRates,
+    clearDailyRates,
     upsertMetalRate,
+    deleteMetalRate,
     saveEstimate,
     updateEstimateStatus,
     convertEstimateToInvoice,

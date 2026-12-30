@@ -168,8 +168,12 @@ export function buildInvoicePdfDoc(invoice: Invoice, settings: ShopSettings): js
     doc.setFontSize(6.8);
     doc.setTextColor(100, 116, 139);
     const sub = `Wast:${Math.round(it.computed.wastage)} Lab:${Math.round(it.computed.labour)}${
-      it.discount > 0 ? ` Disc:${Math.round(it.discount)}` : ''
-    }${it.huid ? ` HUID:${it.huid}` : ''}`;
+      it.computed.wastageWeight > 0
+        ? ` Wt:${it.computed.wastageWeight.toFixed(3)}g Bill:${it.computed.billableWeight.toFixed(3)}g`
+        : ''
+    }${it.discount > 0 ? ` Disc:${Math.round(it.discount)}` : ''}${
+      it.huid ? ` HUID:${it.huid}` : ''
+    }`;
     doc.text(sub.slice(0, 44), colX[1] + 1, y + 8);
 
     doc.setFontSize(7.5);

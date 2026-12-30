@@ -443,7 +443,7 @@ export const PrintOverlays: React.FC = () => {
                   <th className="border border-slate-400 px-1.5 py-2 text-center w-14">Purity<div className="text-[7.5px] font-normal text-slate-600">(Quality)</div></th>
                   <th className="border border-slate-400 px-1.5 py-2 text-right w-14">Grs. Wt<div className="text-[7.5px] font-normal text-slate-600">(Total g)</div></th>
                   <th className="border border-slate-400 px-1.5 py-2 text-right w-12">Stone<div className="text-[7.5px] font-normal text-slate-600">(Wt g)</div></th>
-                  <th className="border border-slate-400 px-1.5 py-2 text-right w-14">Net Wt<div className="text-[7.5px] font-normal text-slate-600">(Gold g)</div></th>
+                  <th className="border border-slate-400 px-1.5 py-2 text-right w-14">Net Wt<div className="text-[7.5px] font-normal text-slate-600">(Metal g)</div></th>
                   <th className="border border-slate-400 px-1.5 py-2 text-right w-16">Rate/g</th>
                   <th className="border border-slate-400 px-1.5 py-2 text-right w-16">Mkg. Chg.<div className="text-[7.5px] font-normal text-slate-600">(Wast./Lab.)</div></th>
                   <th className="border border-slate-400 px-1.5 py-2 text-right w-18">Taxable</th>
@@ -467,6 +467,9 @@ export const PrintOverlays: React.FC = () => {
                         {it.quantity > 1 ? `Qty: ${it.quantity} · ` : ''}
                         {it.huid ? `HUID: ${it.huid} · ` : ''}
                         Wastage({it.wastageMode}): {formatINR(it.computed.wastage, { decimals: 0 })}
+                        {it.computed.wastageWeight > 0
+                          ? ` · Wastage Wt: ${it.computed.wastageWeight.toFixed(3)} g · Billable Wt: ${it.computed.billableWeight.toFixed(3)} g`
+                          : ''}
                         {' · '}Labour({it.labourMode}): {formatINR(it.computed.labour, { decimals: 0 })}
                         {it.computed.stoneCharges > 0 ? ` · Stone: ${formatINR(it.computed.stoneCharges, { decimals: 0 })}` : ''}
                         {it.computed.otherCharges > 0 ? ` · Other: ${formatINR(it.computed.otherCharges, { decimals: 0 })}` : ''}
@@ -555,6 +558,12 @@ export const PrintOverlays: React.FC = () => {
                   {' | '}Net <strong>{m.netWeight.toFixed(3)} {m.unit}</strong>
                 </span>
               ))}
+              {(invoice.totalWastageWeight ?? 0) > 0 && (
+                <span className="text-slate-700">
+                  <strong>Wastage Wt</strong>: {(invoice.totalWastageWeight ?? 0).toFixed(3)} g
+                  {' | '}Net + Wastage <strong>{(invoice.totalBillableWeight ?? invoice.totalNetWeight).toFixed(3)} g</strong>
+                </span>
+              )}
             </div>
           )}
 
@@ -969,6 +978,26 @@ export const PrintOverlays: React.FC = () => {
                 <strong className="text-slate-800">{cleanAdminName(receipt.createdBy)}</strong>
               </div>
             </div>
+
+            {receipt.manualRates &&
+              (receipt.manualRates.goldRate ||
+                receipt.manualRates.silverRate ||
+                receipt.manualRates.note) && (
+                <div className="border border-slate-300 bg-slate-50 px-3 py-2 text-[10px] text-slate-700">
+                  <strong className="text-slate-900">Manual Metal Rates (Admin Record):</strong>{' '}
+                  {[
+                    receipt.manualRates.goldRate
+                      ? `Gold ₹${receipt.manualRates.goldRate.toLocaleString('en-IN')}/g`
+                      : null,
+                    receipt.manualRates.silverRate
+                      ? `Silver ₹${receipt.manualRates.silverRate.toLocaleString('en-IN')}/g`
+                      : null,
+                    receipt.manualRates.note,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </div>
+              )}
 
             {receipt.remarks && (
               <div className="text-[10.5px] text-slate-700 pt-1">

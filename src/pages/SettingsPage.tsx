@@ -22,6 +22,7 @@ import {
   type BackupValidationResult,
 } from '@/lib/domain/backup';
 import { downloadFile } from '@/lib/utils';
+import { DailyRatesCard } from '@/components/rates/DailyRatesCard';
 
 export const SettingsPage: React.FC = () => {
   const {
@@ -50,7 +51,23 @@ export const SettingsPage: React.FC = () => {
       toast.error('Invalid GSTIN format. Please verify or leave blank until ready.');
       return;
     }
-    updateSettings(form);
+    if (!Number.isFinite(form.defaultGstRate) || form.defaultGstRate < 0 || form.defaultGstRate > 100) {
+      toast.error('Default GST % must be a number between 0 and 100.');
+      return;
+    }
+    if (!Number.isFinite(form.panThresholdRupees) || form.panThresholdRupees < 0) {
+      toast.error('PAN reminder threshold must be a valid non-negative amount.');
+      return;
+    }
+    // Daily gold/silver rates are managed by the dedicated DailyRatesCard (editable/deletable,
+    // auto-expire next day) so a stale settings form can never overwrite an expiry/reset.
+    const {
+      dailyGoldRate: _dailyGoldRate,
+      dailySilverRate: _dailySilverRate,
+      dailyRateDate: _dailyRateDate,
+      ...settingsWithoutDailyRates
+    } = form;
+    updateSettings(settingsWithoutDailyRates);
     toast.success('Shop profile, GST, and numbering settings saved.');
   };
 
@@ -97,6 +114,8 @@ export const SettingsPage: React.FC = () => {
         title="Settings, Supplier Profile & Backup"
         description="Configure APTS Jewellers business details, GSTIN, bank/UPI details, financial-year invoice numbering, and versioned JSON backup/recovery."
       />
+
+      <DailyRatesCard />
 
       <form onSubmit={handleSaveSettings} className="space-y-5">
         <Card>
@@ -216,33 +235,6 @@ export const SettingsPage: React.FC = () => {
               </Field>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-line">
-              <Field label="Today's Gold Rate (₹/g)">
-                <Input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  value={form.dailyGoldRate === 0 ? '' : form.dailyGoldRate}
-                  onChange={(e) => setForm((f) => ({ ...f, dailyGoldRate: e.target.value === '' ? 0 : Number(e.target.value) }))}
-                  placeholder="e.g., 7500"
-                />
-              </Field>
-              <Field label="Today's Silver Rate (₹/g)">
-                <Input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  value={form.dailySilverRate === 0 ? '' : form.dailySilverRate}
-                  onChange={(e) => setForm((f) => ({ ...f, dailySilverRate: e.target.value === '' ? 0 : Number(e.target.value) }))}
-                  placeholder="e.g., 95"
-                />
-              </Field>
-              <Field label="Daily Rate Date">
-                <Input
-                  type="date"
-                  value={form.dailyRateDate}
-                  onChange={(e) => setForm((f) => ({ ...f, dailyRateDate: e.target.value }))}
-                />
-              </Field>
               <Field label="PAN Reminder Threshold (₹)">
                 <Input
                   type="number"

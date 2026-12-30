@@ -4,6 +4,7 @@ import type { MetalType, LabourMode, ValuationItemInput, WastageMode } from '@/l
 import { calculateLineItem } from '@/lib/domain/valuation';
 import { formatINR } from '@/lib/domain/money';
 import { ALL_PURITY_PRESETS, preservePurityInput } from '@/lib/domain/purity';
+import { rateForMetal, type EffectiveDailyRates } from '@/lib/domain/dailyRates';
 import type { MetalRate, Product } from '@/types/models';
 import { Field, Input, Select } from '@/components/ui/Primitives';
 
@@ -14,6 +15,8 @@ interface LineItemEditorProps {
   isIntraState: boolean;
   products: Product[];
   metalRates: MetalRate[];
+  /** Today's effective daily rates (0 when not set or expired). */
+  dailyRates?: EffectiveDailyRates;
   onChange: (updated: ValuationItemInput) => void;
   onRemove: () => void;
   onDuplicate: () => void;
@@ -23,6 +26,14 @@ interface LineItemEditorProps {
 
 const QUALITY_SUGGESTIONS = ALL_PURITY_PRESETS.map((p) => p.label);
 
+const WASTAGE_HINTS: Record<WastageMode, string> = {
+  flat: 'Flat ₹ amount.',
+  percent_gold: '% of gold value.',
+  percent_weight: '% of net weight added as wastage weight, billed at rate/g.',
+  per_gram: '₹ per gram × net weight.',
+  weight_grams: 'Wastage weight (g) added to net weight; billed at rate/g.',
+};
+
 export const LineItemEditor: React.FC<LineItemEditorProps> = ({
   item,
   index,
@@ -30,6 +41,7 @@ export const LineItemEditor: React.FC<LineItemEditorProps> = ({
   isIntraState,
   products,
   metalRates,
+  dailyRates,
   onChange,
   onRemove,
   onDuplicate,
@@ -37,10 +49,14 @@ export const LineItemEditor: React.FC<LineItemEditorProps> = ({
   onMoveDown,
 }) => {
   const computed = calculateLineItem(item, isIntraState);
+  const todayRate = dailyRates ? rateForMetal(item.metalType, dailyRates) : 0;
 
   const patch = (partial: Partial<ValuationItemInput>) => {
     onChange({ ...item, ...partial });
   };
+
+  const dailyRateFor = (metalType: MetalType) =>
+    dailyRates ? rateForMetal(metalType, dailyRates) : 0;
 
   const handleSelectProduct = (productId: string) => {
     if (!productId) {
@@ -49,6 +65,12 @@ export const LineItemEditor: React.FC<LineItemEditorProps> = ({
     }
     const p = products.find((x) => x.id === productId);
     if (!p) return;
+    // Keep an explicitly entered rate, but adopt today's rate for the product's metal when
+    // the line is still using the auto-filled rate of the previous metal (or blank).
+    const prevDaily = dailyRateFor(item.metalType);
+    const nextDaily = dailyRateFor(p.metalType);
+    const adoptDaily =
+      nextDaily > 0 && (item.ratePerGram <= 0 || item.ratePerGram === prevDaily);
     // Note: Do NOT silently invent wastage or labour; only pull catalogue identity & weights
     patch({
       productId: p.id,
@@ -61,6 +83,18 @@ export const LineItemEditor: React.FC<LineItemEditorProps> = ({
       productType: p.productType,
       grossWeight: p.defaultGrossWeight,
       stoneWeight: p.defaultStoneWeight,
+      ...(adoptDaily ? { ratePerGram: nextDaily } : {}),
+    });
+  };
+
+  const handleMetalChange = (nextMetal: MetalType) => {
+    const prevDaily = dailyRateFor(item.metalType);
+    const nextDaily = dailyRateFor(nextMetal);
+    const adoptDaily =
+      nextDaily > 0 && (item.ratePerGram <= 0 || item.ratePerGram === prevDaily);
+    patch({
+      metalType: nextMetal,
+      ...(adoptDaily ? { ratePerGram: nextDaily } : {}),
     });
   };
 
@@ -103,6 +137,16 @@ export const LineItemEditor: React.FC<LineItemEditorProps> = ({
                 </option>
               ))}
             </Select>
+          )}
+          {todayRate > 0 && item.ratePerGram !== todayRate && (
+            <button
+              type="button"
+              onClick={() => patch({ ratePerGram: todayRate })}
+              className="h-8 px-2.5 rounded-lg border border-gold/35 bg-gold-soft text-[11px] font-medium text-ink hover:border-gold cursor-pointer whitespace-nowrap"
+              title="Apply today's daily rate for this metal"
+            >
+              Use today: {formatINR(todayRate)}/g
+            </button>
           )}
         </div>
         <div className="flex items-center gap-1">
@@ -156,7 +200,7 @@ export const LineItemEditor: React.FC<LineItemEditorProps> = ({
         <Field label="Metal">
           <Select
             value={item.metalType}
-            onChange={(e) => patch({ metalType: e.target.value as MetalType })}
+            onChange={(e) => handleMetalChange(e.target.value as MetalType)}
             className="h-8 text-xs"
           >
             <option value="gold">Gold</option>
@@ -172,7 +216,7 @@ export const LineItemEditor: React.FC<LineItemEditorProps> = ({
           hint={
             preservePurityInput(item.quality).ambiguous
               ? 'Custom value kept verbatim (not converted).'
-              : undefined
+              : 'Rate/g is for this stated quality (purity is not applied again).'
           }
         >
           <Input
@@ -219,7 +263,7 @@ export const LineItemEditor: React.FC<LineItemEditorProps> = ({
       </div>
 
       {/* Weights & Rate */}
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
         <Field label="Gross Wt (Total g)" required>
           <Input
             type="number"
@@ -230,7 +274,7 @@ export const LineItemEditor: React.FC<LineItemEditorProps> = ({
             className="h-8 text-xs tabular-nums"
           />
         </Field>
-        <Field label="Stone Wt (Non-Gold g)">
+        <Field label="Stone Wt (Non-Metal g)">
           <Input
             type="number"
             step="0.001"
@@ -240,23 +284,35 @@ export const LineItemEditor: React.FC<LineItemEditorProps> = ({
             className="h-8 text-xs tabular-nums"
           />
         </Field>
-        <Field label="Net Wt (Pure Gold g)" error={computed.weightError ?? undefined}>
+        <Field label="Net Wt (Metal g)" error={computed.weightError ?? undefined}>
           <div className="h-8 px-2.5 rounded-lg border border-line bg-subtle flex items-center text-xs font-semibold tabular-nums text-ink">
             {computed.netWeight.toFixed(3)} g
           </div>
         </Field>
-        <Field label="Rate / g (INR)" required>
+        <Field
+          label="Billable Wt (Net + Wastage)"
+          hint={computed.wastageWeight > 0 ? `Net + ${computed.wastageWeight.toFixed(3)} g wastage` : undefined}
+        >
+          <div className="h-8 px-2.5 rounded-lg border border-gold/25 bg-gold-soft/40 flex items-center text-xs font-semibold tabular-nums text-ink">
+            {computed.billableWeight.toFixed(3)} g
+          </div>
+        </Field>
+        <Field
+          label="Rate / g (INR)"
+          required
+          hint={todayRate > 0 ? `Today's ${item.metalType} rate: ${formatINR(todayRate)}/g` : undefined}
+        >
           <Input
             type="number"
             step="0.01"
             min="0"
             value={item.ratePerGram || ''}
             onChange={(e) => patch({ ratePerGram: Number(e.target.value) })}
-            placeholder="Manual rate"
+            placeholder="Manual or today's rate"
             className="h-8 text-xs tabular-nums font-medium"
           />
         </Field>
-        <Field label="Gold Value">
+        <Field label="Metal Value">
           <div className="h-8 px-2.5 rounded-lg border border-line bg-gold-soft/50 flex items-center text-xs font-semibold tabular-nums text-ink">
             {formatINR(computed.goldValue)}
           </div>
@@ -265,22 +321,24 @@ export const LineItemEditor: React.FC<LineItemEditorProps> = ({
 
       {/* Wastage, Labour / KDM, Stone, Other, Discount, GST */}
       <div className="grid grid-cols-2 sm:grid-cols-6 gap-2.5">
-        <Field label="Wastage / KDM (Making Loss)">
+        <Field label="Wastage / KDM (Making Loss)" hint={WASTAGE_HINTS[item.wastageMode]}>
           <div className="flex gap-1">
             <Select
               value={item.wastageMode}
               onChange={(e) => patch({ wastageMode: e.target.value as WastageMode })}
-              className="h-8 text-[11px] w-16 px-1"
+              className="h-8 text-[11px] w-[4.5rem] px-1"
+              title="Select how wastage is entered"
             >
-              <option value="flat">₹</option>
-              <option value="percent_gold">%</option>
-              <option value="percent_weight">Wt%</option>
+              <option value="flat">Flat ₹</option>
+              <option value="percent_gold">% Gold</option>
+              <option value="percent_weight">Wt %</option>
               <option value="per_gram">₹/g</option>
+              <option value="weight_grams">Wt g</option>
             </Select>
             <Input
               type="number"
               min="0"
-              step="0.01"
+              step={item.wastageMode === 'weight_grams' ? '0.001' : '0.01'}
               value={item.wastageInput || ''}
               onChange={(e) => patch({ wastageInput: Number(e.target.value) })}
               placeholder="0"

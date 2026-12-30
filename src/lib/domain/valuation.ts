@@ -12,7 +12,7 @@ import {
 import { isIntraStateSupply } from './gst';
 
 export type MetalType = 'gold' | 'silver' | 'platinum' | 'diamond' | 'other';
-export type WastageMode = 'flat' | 'percent_gold' | 'percent_weight' | 'per_gram';
+export type WastageMode = 'flat' | 'percent_gold' | 'percent_weight' | 'per_gram' | 'weight_grams';
 export type LabourMode = 'flat' | 'percent_gold' | 'per_gram';
 export type ExchangeTaxTreatment = 'after_gst' | 'before_gst';
 
@@ -51,6 +51,10 @@ export interface ValuationItemInput {
 
 export interface ValuationItemResult {
   netWeight: number;
+  /** Wastage expressed as weight in grams (only for weight-based wastage modes). */
+  wastageWeight: number;
+  /** Net weight + wastage weight, i.e. total billable metal weight. */
+  billableWeight: number;
   weightError: string | null;
   goldValuePaise: Paise;
   wastagePaise: Paise;
@@ -136,6 +140,8 @@ export interface DocumentValuationResult {
   totalGrossWeight: number;
   totalStoneWeight: number;
   totalNetWeight: number;
+  totalWastageWeight: number;
+  totalBillableWeight: number;
   metalWeightSubtotals: MetalWeightSubtotal[];
   totalGoldValue: number;
   totalWastage: number;
@@ -200,27 +206,30 @@ export function calculateLineItem(
   const qty = Math.max(1, Number.isFinite(item.quantity) ? item.quantity : 1);
   const ratePaise = Math.max(0, toPaise(item.ratePerGram));
 
-  // Net weight is entered as total line weight or single-piece weight multiplied by qty?
-  // Standard Indian jewellery billing (matching APTS legacy invoice) records total Grs.Wt / Stone.Wt / Net.Wt per line.
-  // Apply purity adjustment when purityPercent is set (e.g., 22K = 91.6% of pure rate).
-  const goldValueAt100PercentPaise = mulPaise(ratePaise, netWeight);
-  const purityFactor =
-    item.purityPercent && item.purityPercent > 0 ? item.purityPercent / 100 : 1;
-  const goldValuePaise = mulPaise(goldValueAt100PercentPaise, purityFactor);
+  // Net weight is entered as total line weight (matching APTS legacy invoice: total Grs.Wt / Stone.Wt / Net.Wt per line).
+  // The entered ratePerGram is already the rate for the stated quality (e.g. 22K rate), so purity is NOT
+  // re-applied here — doing so would double-discount 22K items. Purity stays as descriptive/metadata.
+  const goldValuePaise = mulPaise(ratePaise, netWeight);
 
-  // Wastage
+  // Wastage — weight-based modes add wastage weight to net weight for billing.
   let wastagePaise: Paise = 0;
+  let wastageWeight = 0;
   const wastageInput = Math.max(0, item.wastageInput || 0);
   if (item.wastageMode === 'flat') {
     wastagePaise = toPaise(wastageInput);
   } else if (item.wastageMode === 'percent_gold') {
     wastagePaise = percentOfPaise(goldValuePaise, wastageInput);
   } else if (item.wastageMode === 'percent_weight') {
-    const wastageGrams = netWeight * (wastageInput / 100);
-    wastagePaise = mulPaise(ratePaise, wastageGrams);
+    wastageWeight = roundGrams((netWeight * wastageInput) / 100);
+    // Charge exactly the displayed wastage weight so Net + Wastage = Billable Weight reconciles.
+    wastagePaise = mulPaise(ratePaise, wastageWeight);
   } else if (item.wastageMode === 'per_gram') {
     wastagePaise = mulPaise(toPaise(wastageInput), netWeight);
+  } else if (item.wastageMode === 'weight_grams') {
+    wastageWeight = roundGrams(wastageInput);
+    wastagePaise = mulPaise(ratePaise, wastageWeight);
   }
+  const billableWeight = roundGrams(netWeight + wastageWeight);
 
   // Labour / Making
   let labourPaise: Paise = 0;
@@ -292,6 +301,8 @@ export function calculateLineItem(
 
   return {
     netWeight,
+    wastageWeight,
+    billableWeight,
     weightError,
     goldValuePaise,
     wastagePaise,
@@ -341,11 +352,87 @@ export function calculateDocumentValuation(params: {
 
   const itemResults = params.items.map((item, idx) => {
     const res = calculateLineItem(item, isIntraState);
+    const label = `Item ${idx + 1} (${item.description?.trim() || 'Unnamed'})`;
     if (res.weightError) {
-      validationErrors.push(`Item ${idx + 1} (${item.description || 'Unnamed'}): ${res.weightError}`);
+      validationErrors.push(`${label}: ${res.weightError}`);
+    }
+    if (!item.description?.trim()) {
+      validationErrors.push(`Item ${idx + 1}: Description is required.`);
+    }
+    if (!item.quality?.trim()) {
+      validationErrors.push(`${label}: Quality / purity is required.`);
+    }
+    if (!Number.isFinite(item.grossWeight) || !Number.isFinite(item.stoneWeight)) {
+      validationErrors.push(`${label}: Weights must be valid numbers.`);
+    }
+    if (!Number.isFinite(item.quantity) || item.quantity < 1) {
+      validationErrors.push(`${label}: Quantity must be at least 1.`);
+    }
+    if (!Number.isFinite(item.ratePerGram) || item.ratePerGram < 0) {
+      validationErrors.push(`${label}: Rate per gram must be a valid non-negative number.`);
+    } else if (res.netWeight > 0 && item.ratePerGram <= 0 && !item.useManualOverride) {
+      validationErrors.push(
+        `${label}: Enter rate per gram manually or set today's daily rate in Gold & Silver Rates.`
+      );
+    }
+    if (!Number.isFinite(item.wastageInput) || item.wastageInput < 0) {
+      validationErrors.push(`${label}: Wastage cannot be negative.`);
+    } else if (item.wastageMode === 'percent_weight' && item.wastageInput > 100) {
+      validationErrors.push(`${label}: Wastage weight % cannot exceed 100%.`);
+    }
+    if (!Number.isFinite(item.labourInput) || item.labourInput < 0) {
+      validationErrors.push(`${label}: Labour cannot be negative.`);
+    }
+    if (
+      !Number.isFinite(item.stoneCharges) ||
+      item.stoneCharges < 0 ||
+      !Number.isFinite(item.otherCharges) ||
+      item.otherCharges < 0 ||
+      !Number.isFinite(item.discount) ||
+      item.discount < 0
+    ) {
+      validationErrors.push(`${label}: Charges and discount must be valid non-negative numbers.`);
+    }
+    if (
+      !Number.isFinite(item.gstRatePercent) ||
+      item.gstRatePercent < 0 ||
+      item.gstRatePercent > 100
+    ) {
+      validationErrors.push(`${label}: GST rate must be between 0 and 100.`);
+    }
+    if (
+      item.useManualOverride &&
+      (item.manualCombinedOverride === undefined ||
+        !Number.isFinite(item.manualCombinedOverride) ||
+        item.manualCombinedOverride < 0)
+    ) {
+      validationErrors.push(`${label}: Manual combined override must be a valid non-negative number.`);
     }
     return res;
   });
+
+  // Old gold exchange input validation
+  if (params.exchange?.enabled) {
+    const ex = params.exchange;
+    if (!Number.isFinite(ex.grossWeight) || ex.grossWeight < 0) {
+      validationErrors.push('Old gold exchange weight must be a valid non-negative number.');
+    }
+    if (!Number.isFinite(ex.touchPercent) || ex.touchPercent < 0 || ex.touchPercent > 100) {
+      validationErrors.push('Old gold exchange touch % must be between 0 and 100.');
+    }
+    if (!Number.isFinite(ex.ratePerGram) || ex.ratePerGram < 0) {
+      validationErrors.push('Old gold exchange rate must be a valid non-negative number.');
+    }
+    if (!Number.isFinite(ex.deductionAmount) || ex.deductionAmount < 0) {
+      validationErrors.push('Old gold exchange deduction must be a valid non-negative number.');
+    }
+    if (
+      ex.manualAssessedValue !== undefined &&
+      (!Number.isFinite(ex.manualAssessedValue) || ex.manualAssessedValue < 0)
+    ) {
+      validationErrors.push('Manual assessed exchange value must be a valid non-negative number.');
+    }
+  }
 
   const totalGrossWeight = roundGrams(
     params.items.reduce((s, i) => s + Math.max(0, i.grossWeight || 0), 0)
@@ -354,6 +441,8 @@ export function calculateDocumentValuation(params: {
     params.items.reduce((s, i) => s + Math.max(0, i.stoneWeight || 0), 0)
   );
   const totalNetWeight = roundGrams(itemResults.reduce((s, r) => s + r.netWeight, 0));
+  const totalWastageWeight = roundGrams(itemResults.reduce((s, r) => s + r.wastageWeight, 0));
+  const totalBillableWeight = roundGrams(itemResults.reduce((s, r) => s + r.billableWeight, 0));
 
   // Separate metal-wise weight subtotals (gold, silver, platinum, diamond, other)
   const metalMap = new Map<MetalType, MetalWeightSubtotal>();
@@ -382,17 +471,65 @@ export function calculateDocumentValuation(params: {
   const totalItemDiscountsPaise = addPaise(...itemResults.map((r) => r.discountPaise));
 
   const rawTaxableSubtotalPaise = addPaise(...itemResults.map((r) => r.taxableValuePaise));
-  const invoiceDiscountPaise = Math.max(0, toPaise(params.invoiceDiscount));
+  const rawInvoiceDiscount = params.invoiceDiscount ?? 0;
+  if (!Number.isFinite(rawInvoiceDiscount) || rawInvoiceDiscount < 0) {
+    validationErrors.push('Invoice discount must be a valid non-negative number.');
+  } else if (toPaise(rawInvoiceDiscount) > rawTaxableSubtotalPaise) {
+    validationErrors.push('Invoice discount cannot exceed the taxable subtotal.');
+  }
+  const invoiceDiscountPaise = Math.max(0, toPaise(rawInvoiceDiscount));
 
   const exchangeResult = calculateExchangeValue(params.exchange);
   const exchangeTreatment: ExchangeTaxTreatment = params.exchange?.taxTreatment ?? 'after_gst';
 
-  // Aggregate HSN/rate-wise tax lines before invoice-level adjustments
+  // Apply invoice-level discount / before-GST exchange proportionally across line items.
+  // Scaling each line item (rather than aggregated buckets) keeps rounding exact.
+  const preTaxDeductionPaise = addPaise(
+    invoiceDiscountPaise,
+    exchangeTreatment === 'before_gst' ? exchangeResult.assessedValuePaise : 0
+  );
+  if (preTaxDeductionPaise > rawTaxableSubtotalPaise && rawTaxableSubtotalPaise >= 0) {
+    validationErrors.push(
+      'Invoice discount and pre-GST old gold exchange cannot exceed the taxable subtotal.'
+    );
+  }
+
+  if (preTaxDeductionPaise > 0 && rawTaxableSubtotalPaise > 0) {
+    const ratio = Math.max(0, (rawTaxableSubtotalPaise - preTaxDeductionPaise) / rawTaxableSubtotalPaise);
+    itemResults.forEach((r, idx) => {
+      const itemGst = params.items[idx]?.gstRatePercent;
+      const gstRate = Math.max(0, Number.isFinite(itemGst) ? (itemGst as number) : 0);
+      r.taxableValuePaise = Math.round(r.taxableValuePaise * ratio);
+      const recalculatedTax = percentOfPaise(r.taxableValuePaise, gstRate);
+      if (isIntraState) {
+        r.cgstPaise = Math.floor(recalculatedTax / 2);
+        r.sgstPaise = recalculatedTax - r.cgstPaise;
+        r.igstPaise = 0;
+      } else {
+        r.cgstPaise = 0;
+        r.sgstPaise = 0;
+        r.igstPaise = recalculatedTax;
+      }
+      r.totalTaxPaise = recalculatedTax;
+      r.lineTotalPaise = addPaise(r.taxableValuePaise, r.totalTaxPaise);
+      // Sync rupee convenience fields
+      r.taxableValue = fromPaise(r.taxableValuePaise);
+      r.cgst = fromPaise(r.cgstPaise);
+      r.sgst = fromPaise(r.sgstPaise);
+      r.igst = fromPaise(r.igstPaise);
+      r.totalTax = fromPaise(r.totalTaxPaise);
+      r.lineTotal = fromPaise(r.lineTotalPaise);
+    });
+  }
+
+  // Aggregate HSN/rate-wise tax lines from final item results so summary lines,
+  // document totals, and item totals always reconcile to the paise.
   const summaryMap = new Map<string, InvoiceTaxSummaryLine>();
   params.items.forEach((item, idx) => {
     const r = itemResults[idx];
     const hsn = (item.hsnCode || '7113').trim();
-    const rate = Math.max(0, item.gstRatePercent || 0);
+    const rawRate = item.gstRatePercent;
+    const rate = Math.max(0, Number.isFinite(rawRate) ? rawRate : 0);
     const key = `${hsn}::${rate}`;
     const existing = summaryMap.get(key) ?? {
       hsnCode: hsn,
@@ -416,70 +553,6 @@ export function calculateDocumentValuation(params: {
     summaryMap.set(key, existing);
   });
 
-  // Apply invoice-level discount / before-GST exchange proportionally across tax buckets
-  const preTaxDeductionPaise = addPaise(
-    invoiceDiscountPaise,
-    exchangeTreatment === 'before_gst' ? exchangeResult.assessedValuePaise : 0
-  );
-
-  let taxableSubtotalPaise = rawTaxableSubtotalPaise;
-  let cgstTotalPaise = addPaise(...itemResults.map((r) => r.cgstPaise));
-  let sgstTotalPaise = addPaise(...itemResults.map((r) => r.sgstPaise));
-  let igstTotalPaise = addPaise(...itemResults.map((r) => r.igstPaise));
-
-  if (preTaxDeductionPaise > 0 && rawTaxableSubtotalPaise > 0) {
-    const ratio = Math.max(0, (rawTaxableSubtotalPaise - preTaxDeductionPaise) / rawTaxableSubtotalPaise);
-    taxableSubtotalPaise = 0;
-    cgstTotalPaise = 0;
-    sgstTotalPaise = 0;
-    igstTotalPaise = 0;
-
-    // Update item-level results proportionally so item tax matches document totals
-    itemResults.forEach((r, idx) => {
-      const gstRate = Math.max(0, Number.isFinite(params.items[idx]?.gstRatePercent) ? params.items[idx].gstRatePercent : 0);
-      r.taxableValuePaise = Math.round(r.taxableValuePaise * ratio);
-      const recalculatedTax = percentOfPaise(r.taxableValuePaise, gstRate);
-      if (isIntraState) {
-        r.cgstPaise = Math.floor(recalculatedTax / 2);
-        r.sgstPaise = recalculatedTax - r.cgstPaise;
-        r.igstPaise = 0;
-      } else {
-        r.cgstPaise = 0;
-        r.sgstPaise = 0;
-        r.igstPaise = recalculatedTax;
-      }
-      r.totalTaxPaise = recalculatedTax;
-      r.lineTotalPaise = addPaise(r.taxableValuePaise, r.totalTaxPaise);
-      // Sync rupee convenience fields
-      r.taxableValue = fromPaise(r.taxableValuePaise);
-      r.cgst = fromPaise(r.cgstPaise);
-      r.sgst = fromPaise(r.sgstPaise);
-      r.igst = fromPaise(r.igstPaise);
-      r.totalTax = fromPaise(r.totalTaxPaise);
-      r.lineTotal = fromPaise(r.lineTotalPaise);
-    });
-
-    for (const line of summaryMap.values()) {
-      line.taxableValuePaise = Math.round(line.taxableValuePaise * ratio);
-      const recalculatedTax = percentOfPaise(line.taxableValuePaise, line.gstRatePercent);
-      if (isIntraState) {
-        line.cgstPaise = Math.floor(recalculatedTax / 2);
-        line.sgstPaise = recalculatedTax - line.cgstPaise;
-        line.igstPaise = 0;
-      } else {
-        line.cgstPaise = 0;
-        line.sgstPaise = 0;
-        line.igstPaise = recalculatedTax;
-      }
-      line.totalTaxPaise = recalculatedTax;
-
-      taxableSubtotalPaise = addPaise(taxableSubtotalPaise, line.taxableValuePaise);
-      cgstTotalPaise = addPaise(cgstTotalPaise, line.cgstPaise);
-      sgstTotalPaise = addPaise(sgstTotalPaise, line.sgstPaise);
-      igstTotalPaise = addPaise(igstTotalPaise, line.igstPaise);
-    }
-  }
-
   const taxSummaryLines = Array.from(summaryMap.values()).map((l) => ({
     ...l,
     taxableValue: fromPaise(l.taxableValuePaise),
@@ -489,7 +562,18 @@ export function calculateDocumentValuation(params: {
     totalTax: fromPaise(l.totalTaxPaise),
   }));
 
+  const summaryLines = Array.from(summaryMap.values());
+  const taxableSubtotalPaise = addPaise(...summaryLines.map((l) => l.taxableValuePaise));
+  const cgstTotalPaise = addPaise(...summaryLines.map((l) => l.cgstPaise));
+  const sgstTotalPaise = addPaise(...summaryLines.map((l) => l.sgstPaise));
+  const igstTotalPaise = addPaise(...summaryLines.map((l) => l.igstPaise));
   const totalTaxPaise = addPaise(cgstTotalPaise, sgstTotalPaise, igstTotalPaise);
+  if (
+    exchangeTreatment === 'after_gst' &&
+    exchangeResult.assessedValuePaise > addPaise(taxableSubtotalPaise, totalTaxPaise)
+  ) {
+    validationErrors.push('Old gold exchange value cannot exceed the invoice total before exchange.');
+  }
   const preRoundGrandPaise = addPaise(
     taxableSubtotalPaise,
     totalTaxPaise,
@@ -507,6 +591,8 @@ export function calculateDocumentValuation(params: {
     totalGrossWeight,
     totalStoneWeight,
     totalNetWeight,
+    totalWastageWeight,
+    totalBillableWeight,
     metalWeightSubtotals,
     totalGoldValue: fromPaise(totalGoldValuePaise),
     totalWastage: fromPaise(totalWastagePaise),

@@ -304,6 +304,8 @@ export interface Estimate {
   totalGrossWeight: number;
   totalStoneWeight: number;
   totalNetWeight: number;
+  totalWastageWeight?: number;
+  totalBillableWeight?: number;
   taxableSubtotal: number;
   cgstTotal: number;
   sgstTotal: number;
@@ -399,6 +401,8 @@ export interface Invoice {
   totalGrossWeight: number;
   totalStoneWeight: number;
   totalNetWeight: number;
+  totalWastageWeight?: number;
+  totalBillableWeight?: number;
   totalGoldValue: number;
   totalWastage: number;
   totalLabour: number;
@@ -451,6 +455,12 @@ export interface Receipt {
   splitPayments: SplitPaymentPart[];
   transactionRef?: string;
   remarks?: string;
+  /** Optional admin manual metal rate override recorded on this receipt. */
+  manualRates?: {
+    goldRate?: number;
+    silverRate?: number;
+    note?: string;
+  };
   /** 1. Authenticated operator who created the receipt */
   createdBy: string;
   /** 2. Admin responsible for the transaction (Admin 01–04). Permanent snapshot. */
@@ -524,7 +534,16 @@ export interface AuditLog {
     | 'backup';
   entityId: string;
   entityLabel: string;
-  action: 'create' | 'update' | 'cancel' | 'convert' | 'restore' | 'merge' | 'stock_move';
+  action:
+    | 'create'
+    | 'update'
+    | 'delete'
+    | 'cancel'
+    | 'convert'
+    | 'restore'
+    | 'merge'
+    | 'stock_move'
+    | 'expire';
   summary: string;
   reason?: string;
   beforeSnapshot?: string;

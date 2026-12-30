@@ -15,6 +15,7 @@ import {
   Textarea,
 } from '@/components/ui/Primitives';
 import { formatINR } from '@/lib/domain/money';
+import { getEffectiveDailyRates } from '@/lib/domain/dailyRates';
 import { formatDateIN, todayISO } from '@/lib/utils';
 import type { PaymentMethod, SplitPaymentPart } from '@/lib/domain/payments';
 
@@ -38,6 +39,10 @@ export const ReceiptsPage: React.FC = () => {
   const [selectedInvoiceId, setSelectedInvoiceId] = useState('');
   const [transactionRef, setTransactionRef] = useState('');
   const [remarks, setRemarks] = useState('');
+  // Optional admin manual metal rate override recorded on this receipt (does not alter daily rates)
+  const [manualGoldRate, setManualGoldRate] = useState('');
+  const [manualSilverRate, setManualSilverRate] = useState('');
+  const [manualRateNote, setManualRateNote] = useState('');
   /** MANDATORY: Never auto-filled! Operator must explicitly pick Admin 01–04. */
   const [responsibleAdminId, setResponsibleAdminId] = useState('');
   /** 3rd distinct identity: Person who physically handled the payment (Father, Rishi, Jeeva, Wife). */
@@ -53,6 +58,11 @@ export const ReceiptsPage: React.FC = () => {
         (i) => i.customerId === customerId && i.status === 'issued' && i.balanceDue > 0
       ),
     [db.invoices, customerId]
+  );
+  const today = todayISO();
+  const effectiveRates = useMemo(
+    () => getEffectiveDailyRates(db.settings, today),
+    [db.settings, today]
   );
 
   const query = (localSearch || globalSearch).trim().toLowerCase();
@@ -81,6 +91,9 @@ export const ReceiptsPage: React.FC = () => {
     setSelectedInvoiceId('');
     setTransactionRef('');
     setRemarks('');
+    setManualGoldRate('');
+    setManualSilverRate('');
+    setManualRateNote('');
     setResponsibleAdminId(''); // Strictly empty on every new receipt
     setPaymentHandlerId('');
     setCreateOpen(true);
@@ -90,6 +103,18 @@ export const ReceiptsPage: React.FC = () => {
     e.preventDefault();
     if (!responsibleAdminId) {
       toast.error('Please manually select a Responsible Administrator (Admin 01–04).');
+      return;
+    }
+    const parsedGold =
+      manualGoldRate.trim() === '' ? undefined : Number(manualGoldRate);
+    const parsedSilver =
+      manualSilverRate.trim() === '' ? undefined : Number(manualSilverRate);
+    if (parsedGold !== undefined && (!Number.isFinite(parsedGold) || parsedGold < 0)) {
+      toast.error('Manual gold rate must be a valid non-negative number.');
+      return;
+    }
+    if (parsedSilver !== undefined && (!Number.isFinite(parsedSilver) || parsedSilver < 0)) {
+      toast.error('Manual silver rate must be a valid non-negative number.');
       return;
     }
     const targetInv = db.invoices.find((i) => i.id === selectedInvoiceId);
@@ -115,6 +140,9 @@ export const ReceiptsPage: React.FC = () => {
           : [{ method: paymentMethod, amount: amountReceived, reference: transactionRef || undefined }],
       transactionRef: transactionRef || undefined,
       remarks: remarks || undefined,
+      manualGoldRate: parsedGold,
+      manualSilverRate: parsedSilver,
+      manualRateNote: manualRateNote.trim() || undefined,
       responsibleAdminId,
       paymentHandlerId: paymentHandlerId || undefined,
     });
@@ -424,6 +452,58 @@ export const ReceiptsPage: React.FC = () => {
               </div>
             </div>
           )}
+
+          {/* Admin manual metal rate override (optional, recorded on the receipt only) */}
+          <div className="rounded-lg border border-line bg-subtle/30 p-3 space-y-2.5">
+            <div className="text-xs font-semibold text-ink">
+              Manual Metal Rate Override — Admin (Optional)
+            </div>
+            <p className="text-[11px] text-ink-muted leading-snug">
+              Record a manually agreed gold/silver rate on this receipt when needed. This does not
+              change today&apos;s daily rates or any existing invoice valuation.
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Field label="Manual Gold Rate (₹/g)">
+                <Input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  inputMode="decimal"
+                  value={manualGoldRate}
+                  onChange={(e) => setManualGoldRate(e.target.value)}
+                  placeholder={
+                    effectiveRates.goldRate > 0
+                      ? `Today: ${effectiveRates.goldRate}`
+                      : 'e.g., 7500'
+                  }
+                  className="tabular-nums"
+                />
+              </Field>
+              <Field label="Manual Silver Rate (₹/g)">
+                <Input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  inputMode="decimal"
+                  value={manualSilverRate}
+                  onChange={(e) => setManualSilverRate(e.target.value)}
+                  placeholder={
+                    effectiveRates.silverRate > 0
+                      ? `Today: ${effectiveRates.silverRate}`
+                      : 'e.g., 95'
+                  }
+                  className="tabular-nums"
+                />
+              </Field>
+            </div>
+            <Field label="Rate Note / Reason (Optional)">
+              <Input
+                value={manualRateNote}
+                onChange={(e) => setManualRateNote(e.target.value)}
+                placeholder="e.g., Agreed rate for old gold settlement"
+              />
+            </Field>
+          </div>
 
           <Field label="Remarks">
             <Textarea value={remarks} onChange={(e) => setRemarks(e.target.value)} rows={2} />

@@ -1,4 +1,5 @@
 import type { DatabaseState } from '@/types/models';
+import { todayISO } from '@/lib/utils';
 import { createInitialEmptyDatabase, DEFAULT_PAYMENT_HANDLERS } from './defaults';
 
 const DB_NAME = 'apts_jewellers_crm_db';
@@ -24,6 +25,77 @@ function openIndexedDb(): Promise<IDBDatabase> {
   });
 }
 
+/**
+ * Bring a loaded state (IndexedDB cache, Supabase snapshot, or restored backup)
+ * up to the current schema without mutating the source object.
+ */
+export function normalizeDatabaseState(result: DatabaseState): DatabaseState {
+  if (!result || !result.settings || !Array.isArray(result.admins)) {
+    return createInitialEmptyDatabase();
+  }
+  // One-time seamless upgrade of default placeholder admin names
+  const nameMap: Record<string, { displayName: string; username: string }> = {
+    'Admin 01 (Owner)': { displayName: 'Father', username: 'father' },
+    'Admin 02': { displayName: 'Rishi', username: 'rishi' },
+    'Admin 03': { displayName: 'Wife', username: 'wife' },
+    'Admin 04': { displayName: 'Jeeva', username: 'jeeva' },
+  };
+  const defaultPwMap: Record<string, string> = {
+    father: 'father@123',
+    rishi: 'rishi@123',
+    wife: 'wife@123',
+    jeeva: 'jeeva@123',
+  };
+  const migratedAdmins = result.admins.map((a) => {
+    const match = nameMap[a.displayName];
+    const base = match ? { ...a, displayName: match.displayName, username: match.username } : a;
+    return {
+      ...base,
+      password:
+        base.password || defaultPwMap[base.username.toLowerCase()] || `${base.username.toLowerCase()}@123`,
+    };
+  });
+  const rawGold =
+    Number.isFinite(result.settings.dailyGoldRate) && (result.settings.dailyGoldRate ?? 0) > 0
+      ? (result.settings.dailyGoldRate as number)
+      : 0;
+  const rawSilver =
+    Number.isFinite(result.settings.dailySilverRate) && (result.settings.dailySilverRate ?? 0) > 0
+      ? (result.settings.dailySilverRate as number)
+      : 0;
+  // If rates exist without a date they cannot be trusted as "today's" rate:
+  // leave the date blank so the auto-expiry effect resets them instead of applying stale prices.
+  const dailyRateDate =
+    result.settings.dailyRateDate || (rawGold > 0 || rawSilver > 0 ? '' : todayISO());
+  const migratedSettings = {
+    ...result.settings,
+    paymentHandlers:
+      result.settings.paymentHandlers && result.settings.paymentHandlers.length > 0
+        ? result.settings.paymentHandlers
+        : DEFAULT_PAYMENT_HANDLERS.map((h) => ({ ...h })),
+    customerPrefix: result.settings.customerPrefix ?? 'APTS',
+    customerSeparator: result.settings.customerSeparator ?? '-',
+    customerPadding: result.settings.customerPadding ?? 2,
+    customerItemPrefix: result.settings.customerItemPrefix ?? 'APTS',
+    customerItemPadding: result.settings.customerItemPadding ?? 3,
+    digitalPortalEnabled: result.settings.digitalPortalEnabled ?? true,
+    customerQrEnabled: result.settings.customerQrEnabled ?? true,
+    upiQrEnabled: result.settings.upiQrEnabled ?? true,
+    contactQrEnabled: result.settings.contactQrEnabled ?? false,
+    qrExpiryDays: result.settings.qrExpiryDays ?? 365,
+    dailyGoldRate: rawGold,
+    dailySilverRate: rawSilver,
+    dailyRateDate,
+  };
+  return {
+    ...result,
+    settings: migratedSettings,
+    admins: migratedAdmins,
+    qrTokens: result.qrTokens ?? [],
+    qrAccessLogs: result.qrAccessLogs ?? [],
+  };
+}
+
 export async function loadDatabaseState(): Promise<DatabaseState> {
   try {
     const db = await openIndexedDb();
@@ -34,54 +106,9 @@ export async function loadDatabaseState(): Promise<DatabaseState> {
       req.onsuccess = () => {
         const result = req.result as DatabaseState | undefined;
         if (result && result.settings && Array.isArray(result.admins)) {
-          // One-time seamless upgrade of default placeholder admin names
-          const nameMap: Record<string, { displayName: string; username: string }> = {
-            'Admin 01 (Owner)': { displayName: 'Father', username: 'father' },
-            'Admin 02': { displayName: 'Rishi', username: 'rishi' },
-            'Admin 03': { displayName: 'Wife', username: 'wife' },
-            'Admin 04': { displayName: 'Jeeva', username: 'jeeva' },
-          };
-          const defaultPwMap: Record<string, string> = {
-            father: 'father@123',
-            rishi: 'rishi@123',
-            wife: 'wife@123',
-            jeeva: 'jeeva@123',
-          };
-          const migratedAdmins = result.admins.map((a) => {
-            const match = nameMap[a.displayName];
-            const base = match ? { ...a, displayName: match.displayName, username: match.username } : a;
-            return {
-              ...base,
-              password: base.password || defaultPwMap[base.username.toLowerCase()] || `${base.username.toLowerCase()}@123`,
-            };
-          });
-          const migratedSettings = {
-            ...result.settings,
-            paymentHandlers:
-              result.settings.paymentHandlers && result.settings.paymentHandlers.length > 0
-                ? result.settings.paymentHandlers
-                : DEFAULT_PAYMENT_HANDLERS.map((h) => ({ ...h })),
-            customerPrefix: result.settings.customerPrefix ?? 'APTS',
-            customerSeparator: result.settings.customerSeparator ?? '-',
-            customerPadding: result.settings.customerPadding ?? 2,
-            customerItemPrefix: result.settings.customerItemPrefix ?? 'APTS',
-            customerItemPadding: result.settings.customerItemPadding ?? 3,
-            digitalPortalEnabled: result.settings.digitalPortalEnabled ?? true,
-            customerQrEnabled: result.settings.customerQrEnabled ?? true,
-            upiQrEnabled: result.settings.upiQrEnabled ?? true,
-            contactQrEnabled: result.settings.contactQrEnabled ?? false,
-            qrExpiryDays: result.settings.qrExpiryDays ?? 365,
-          };
-          resolve({
-            ...result,
-            settings: migratedSettings,
-            admins: migratedAdmins,
-            qrTokens: result.qrTokens ?? [],
-            qrAccessLogs: result.qrAccessLogs ?? [],
-          });
+          resolve(normalizeDatabaseState(result));
         } else {
-          const initial = createInitialEmptyDatabase();
-          resolve(initial);
+          resolve(createInitialEmptyDatabase());
         }
       };
       req.onerror = () => reject(req.error ?? new Error('Failed to read database state.'));

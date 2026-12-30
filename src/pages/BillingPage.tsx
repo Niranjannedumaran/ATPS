@@ -17,29 +17,40 @@ import {
   Textarea,
 } from '@/components/ui/Primitives';
 import { LineItemEditor } from '@/components/billing/LineItemEditor';
+import { DailyRatesCard } from '@/components/rates/DailyRatesCard';
 import {
   calculateDocumentValuation,
   type ExchangeTaxTreatment,
+  type MetalType,
   type OldGoldExchangeInput,
   type ValuationItemInput,
 } from '@/lib/domain/valuation';
+import {
+  getEffectiveDailyRates,
+  rateForMetal,
+  type EffectiveDailyRates,
+} from '@/lib/domain/dailyRates';
 import { checkPanThreshold, INDIAN_STATES, isIntraStateSupply } from '@/lib/domain/gst';
 import { formatINR } from '@/lib/domain/money';
 import { amountToIndianWords } from '@/lib/domain/numberToWords';
 import { createId, todayISO } from '@/lib/utils';
 import type { PaymentMethod } from '@/lib/domain/payments';
 
-function newBlankItem(defaultGst = 3, dailyGoldRate = 0, dailySilverRate = 0): ValuationItemInput {
+function newBlankItem(
+  defaultGst = 3,
+  rates?: EffectiveDailyRates,
+  metalType: MetalType = 'gold'
+): ValuationItemInput {
   return {
     id: createId(),
     description: '',
-    metalType: 'gold',
+    metalType,
     quality: '',
     hsnCode: '7113',
     quantity: 1,
     grossWeight: 0,
     stoneWeight: 0,
-    ratePerGram: dailyGoldRate || 0,
+    ratePerGram: rates ? rateForMetal(metalType, rates) : 0,
     wastageMode: 'flat',
     wastageInput: 0,
     labourMode: 'flat',
@@ -62,29 +73,31 @@ export const BillingPage: React.FC = () => {
     createInvoice,
     createReceipt,
     setPrintInvoiceId,
-    updateSettings,
     setActivePage,
   } = useCrm();
   const toast = useToast();
 
+  const today = todayISO();
+  const effectiveRates = useMemo(() => getEffectiveDailyRates(db.settings, today), [db.settings, today]);
+
   const [customerId, setCustomerId] = useState('');
-  const [invoiceDate, setInvoiceDate] = useState(todayISO());
+  const [invoiceDate, setInvoiceDate] = useState(today);
   const [placeOfSupplyCode, setPlaceOfSupplyCode] = useState(db.settings.stateCode || '33');
-  const [items, setItems] = useState<ValuationItemInput[]>([
-    newBlankItem(db.settings.defaultGstRate, db.settings.dailyGoldRate, db.settings.dailySilverRate),
+  const [items, setItems] = useState<ValuationItemInput[]>(() => [
+    newBlankItem(db.settings.defaultGstRate, getEffectiveDailyRates(db.settings, todayISO())),
   ]);
   const [invoiceDiscount, setInvoiceDiscount] = useState(0);
   const [notes, setNotes] = useState('');
-  const generateOrderRef = () => {
-    const nextSeq = String(db.sequences.invoiceSeq + 1).padStart(4, '0');
-    return `ORD/${db.settings.financialYear}/${nextSeq}`;
-  };
 
   const [sourceEstimateId, setSourceEstimateId] = useState<string | undefined>();
   const [sourceEstimateNumber, setSourceEstimateNumber] = useState<string | undefined>();
-  const [orderRef, setOrderRef] = useState(() =>
-    `ORD/${db.settings.financialYear}/${String(db.sequences.invoiceSeq + 1).padStart(4, '0')}`
+  // Auto-generated order reference follows the next invoice sequence unless the operator overrides it.
+  const autoOrderRef = useMemo(
+    () => `ORD/${db.settings.financialYear}/${String(db.sequences.invoiceSeq + 1).padStart(4, '0')}`,
+    [db.settings.financialYear, db.sequences.invoiceSeq]
   );
+  const [orderRefManual, setOrderRefManual] = useState<string | null>(null);
+  const orderRef = orderRefManual ?? autoOrderRef;
   // Automatically fill logged-in admin as seller & managing admin
   const [salespersonName, setSalespersonName] = useState(() => activeAdmin?.displayName || '');
   const [sameAsBilling, setSameAsBilling] = useState(true);
@@ -158,17 +171,6 @@ export const BillingPage: React.FC = () => {
     db.settings.panWarningEnabled
   );
 
-  // --- Daily Rate Refresh ---
-  const today = todayISO();
-  const dailyRateNeedsRefresh = db.settings.dailyRateDate !== today && (db.settings.dailyGoldRate > 0 || db.settings.dailySilverRate > 0);
-
-  const handleRefreshDailyRates = () => {
-    if (window.confirm('Clear today’s gold and silver rates and start fresh for a new day? New items will use the rates you set in Settings.')) {
-      updateSettings({ dailyGoldRate: 0, dailySilverRate: 0, dailyRateDate: today });
-      toast.success('Daily rates cleared for new day. Enter today’s rates in Settings → Shop Settings.');
-    }
-  };
-
   const handleQuickCustomer = (e: React.FormEvent) => {
     e.preventDefault();
     const res = addCustomer({
@@ -194,14 +196,13 @@ export const BillingPage: React.FC = () => {
   };
 
   const resetForm = () => {
-    setItems([newBlankItem(db.settings.defaultGstRate, db.settings.dailyGoldRate, db.settings.dailySilverRate)]);
+    const latestRates = getEffectiveDailyRates(db.settings, todayISO());
+    setItems([newBlankItem(db.settings.defaultGstRate, latestRates)]);
     setInvoiceDiscount(0);
     setNotes('');
     setSourceEstimateId(undefined);
     setSourceEstimateNumber(undefined);
-    setOrderRef(
-      `ORD/${db.settings.financialYear}/${String(db.sequences.invoiceSeq + 2).padStart(4, '0')}`
-    );
+    setOrderRefManual(null);
     setExchange({
       enabled: false,
       description: 'Old Gold Exchange',
@@ -304,42 +305,17 @@ export const BillingPage: React.FC = () => {
         </div>
       )}
 
-      {/* Daily Rate Card */}
-      <Card className="border-gold/25 bg-gold-soft/40">
-        <CardBody className="p-3">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-col sm:flex-row gap-2 text-xs">
-              <span className="text-ink-muted">Today’s Daily Rates:</span>
-              <span className="font-semibold text-ink">
-                Gold: {db.settings.dailyGoldRate > 0 ? formatINR(db.settings.dailyGoldRate) + '/g' : 'Not set'}
-              </span>
-              <span className="font-semibold text-ink">
-                Silver: {db.settings.dailySilverRate > 0 ? formatINR(db.settings.dailySilverRate) + '/g' : 'Not set'}
-              </span>
-              <span className="text-[10px] text-ink-muted">{db.settings.dailyRateDate}</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={handleRefreshDailyRates}
-                disabled={!dailyRateNeedsRefresh}
-                className="text-xs"
-              >
-                <RefreshCw className="w-3 h-3" /> Refresh for New Day
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setActivePage('settings')}
-                className="text-xs"
-              >
-                Edit Rates
-              </Button>
-            </div>
-          </div>
-        </CardBody>
-      </Card>
+      {/* Daily Gold & Silver Rates — editable/deletable today, auto-expires next day */}
+      <DailyRatesCard compact />
+      <div className="-mt-2 flex justify-end">
+        <button
+          type="button"
+          onClick={() => setActivePage('rates')}
+          className="text-[11px] font-medium text-ink-secondary hover:text-gold hover:underline cursor-pointer"
+        >
+          Open Rates Manager (quality-wise 24K / 22K / 18K / Silver) →
+        </button>
+      </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
         {/* LEFT: Entry Form */}
@@ -383,15 +359,15 @@ export const BillingPage: React.FC = () => {
                   <div className="flex gap-1.5">
                     <Input
                       value={orderRef}
-                      onChange={(e) => setOrderRef(e.target.value)}
+                      onChange={(e) => setOrderRefManual(e.target.value)}
                       placeholder="ORD/26-27/0001"
                       className="h-8 text-xs font-medium tabular-nums flex-1"
                     />
                     <Button
                       variant="outline"
                       size="sm"
-                      onClick={() => setOrderRef(generateOrderRef())}
-                      title="Generate Order / Ref Number"
+                      onClick={() => setOrderRefManual(null)}
+                      title="Regenerate next auto Order / Ref Number"
                     >
                       Auto
                     </Button>
@@ -460,7 +436,10 @@ export const BillingPage: React.FC = () => {
                 onClick={() =>
                   setItems((prev) => [
                     ...prev,
-                    newBlankItem(db.settings.defaultGstRate, db.settings.dailyGoldRate, db.settings.dailySilverRate),
+                    newBlankItem(
+                      db.settings.defaultGstRate,
+                      getEffectiveDailyRates(db.settings, todayISO())
+                    ),
                   ])
                 }
               >
@@ -476,6 +455,7 @@ export const BillingPage: React.FC = () => {
                 isIntraState={isIntra}
                 products={db.products}
                 metalRates={db.metalRates}
+                dailyRates={effectiveRates}
                 onChange={(u) => setItems((prev) => prev.map((x, i) => (i === idx ? u : x)))}
                 onRemove={() =>
                   setItems((prev) => (prev.length > 1 ? prev.filter((_, i) => i !== idx) : prev))
@@ -607,6 +587,20 @@ export const BillingPage: React.FC = () => {
                 <span>Total Net Weight</span>
                 <span className="font-semibold text-ink">{valuation.totalNetWeight.toFixed(3)} g</span>
               </div>
+              {valuation.totalWastageWeight > 0 && (
+                <div className="flex justify-between text-ink-secondary">
+                  <span>Wastage Weight</span>
+                  <span className="font-semibold text-ink">
+                    +{valuation.totalWastageWeight.toFixed(3)} g
+                  </span>
+                </div>
+              )}
+              <div className="flex justify-between text-ink-secondary">
+                <span>Billable Weight (Net + Wastage)</span>
+                <span className="font-semibold text-ink">
+                  {valuation.totalBillableWeight.toFixed(3)} g
+                </span>
+              </div>
               {valuation.metalWeightSubtotals.length > 0 && (
                 <div className="rounded-lg bg-subtle/60 px-2.5 py-1.5 space-y-1 text-[10.5px]">
                   {valuation.metalWeightSubtotals.map((m) => (
@@ -621,7 +615,7 @@ export const BillingPage: React.FC = () => {
                 </div>
               )}
               <div className="flex justify-between text-ink-secondary">
-                <span>Gold Value</span>
+                <span>Metal Value</span>
                 <span>{formatINR(valuation.totalGoldValue)}</span>
               </div>
               <div className="flex justify-between text-ink-secondary">

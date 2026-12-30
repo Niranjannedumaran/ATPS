@@ -18,23 +18,36 @@ import {
   Textarea,
 } from '@/components/ui/Primitives';
 import { LineItemEditor } from '@/components/billing/LineItemEditor';
-import { calculateDocumentValuation, type ValuationItemInput } from '@/lib/domain/valuation';
+import {
+  calculateDocumentValuation,
+  type MetalType,
+  type ValuationItemInput,
+} from '@/lib/domain/valuation';
+import {
+  getEffectiveDailyRates,
+  rateForMetal,
+  type EffectiveDailyRates,
+} from '@/lib/domain/dailyRates';
 import { INDIAN_STATES, isIntraStateSupply } from '@/lib/domain/gst';
 import { formatINR } from '@/lib/domain/money';
 import { createId, formatDateIN, todayISO } from '@/lib/utils';
 import type { EstimateStatus } from '@/types/models';
 
-function createBlankItem(defaultGst = 3, dailyGoldRate = 0, dailySilverRate = 0): ValuationItemInput {
+function createBlankItem(
+  defaultGst = 3,
+  rates?: EffectiveDailyRates,
+  metalType: MetalType = 'gold'
+): ValuationItemInput {
   return {
     id: createId(),
     description: '',
-    metalType: 'gold',
+    metalType,
     quality: '',
     hsnCode: '7113',
     quantity: 1,
     grossWeight: 0,
     stoneWeight: 0,
-    ratePerGram: dailyGoldRate || 0,
+    ratePerGram: rates ? rateForMetal(metalType, rates) : 0,
     wastageMode: 'flat',
     wastageInput: 0,
     labourMode: 'flat',
@@ -59,14 +72,17 @@ export const EstimatesPage: React.FC = () => {
   } = useCrm();
   const toast = useToast();
 
+  const today = todayISO();
+  const effectiveRates = useMemo(() => getEffectiveDailyRates(db.settings, today), [db.settings, today]);
+
   const [builderOpen, setBuilderOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | undefined>();
   const [customerId, setCustomerId] = useState('');
-  const [estimateDate, setEstimateDate] = useState(todayISO());
+  const [estimateDate, setEstimateDate] = useState(today);
   const [validUntil, setValidUntil] = useState('');
   const [placeOfSupplyCode, setPlaceOfSupplyCode] = useState(db.settings.stateCode || '33');
-  const [items, setItems] = useState<ValuationItemInput[]>([
-    createBlankItem(db.settings.defaultGstRate, db.settings.dailyGoldRate, db.settings.dailySilverRate),
+  const [items, setItems] = useState<ValuationItemInput[]>(() => [
+    createBlankItem(db.settings.defaultGstRate, getEffectiveDailyRates(db.settings, todayISO())),
   ]);
   const [invoiceDiscount, setInvoiceDiscount] = useState(0);
   const [notes, setNotes] = useState('');
@@ -74,8 +90,9 @@ export const EstimatesPage: React.FC = () => {
   // Handle "Move to Estimate" from Products page
   useEffect(() => {
     if (estimatePrefillProducts.length === 0) return;
+    const rates = getEffectiveDailyRates(db.settings, todayISO());
     const prefilled: ValuationItemInput[] = estimatePrefillProducts.map((p) => ({
-      ...createBlankItem(db.settings.defaultGstRate, db.settings.dailyGoldRate, db.settings.dailySilverRate),
+      ...createBlankItem(db.settings.defaultGstRate, rates, p.metalType),
       productId: p.id,
       description: p.name,
       metalType: p.metalType,
@@ -90,7 +107,7 @@ export const EstimatesPage: React.FC = () => {
     setItems(prefilled);
     setBuilderOpen(true);
     clearEstimatePrefill();
-  }, [estimatePrefillProducts, clearEstimatePrefill, db.settings.defaultGstRate]);
+  }, [estimatePrefillProducts, clearEstimatePrefill, db.settings]);
 
   const isIntra = isIntraStateSupply(db.settings.stateCode, placeOfSupplyCode);
   const valuation = useMemo(
@@ -110,7 +127,12 @@ export const EstimatesPage: React.FC = () => {
     setEstimateDate(todayISO());
     setValidUntil('');
     setPlaceOfSupplyCode(db.settings.stateCode || '33');
-    setItems([createBlankItem(db.settings.defaultGstRate, db.settings.dailyGoldRate, db.settings.dailySilverRate)]);
+    setItems([
+      createBlankItem(
+        db.settings.defaultGstRate,
+        getEffectiveDailyRates(db.settings, todayISO())
+      ),
+    ]);
     setInvoiceDiscount(0);
     setNotes('');
     setBuilderOpen(true);
@@ -317,6 +339,7 @@ export const EstimatesPage: React.FC = () => {
                 isIntraState={isIntra}
                 products={db.products}
                 metalRates={db.metalRates}
+                dailyRates={effectiveRates}
                 onChange={(u) => setItems((prev) => prev.map((x, i) => (i === idx ? u : x)))}
                 onRemove={() => setItems((prev) => prev.filter((_, i) => i !== idx))}
                 onDuplicate={() => setItems((prev) => [...prev, { ...it, id: createId() }])}
@@ -341,7 +364,15 @@ export const EstimatesPage: React.FC = () => {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => setItems((prev) => [...prev, createBlankItem(db.settings.defaultGstRate, db.settings.dailyGoldRate, db.settings.dailySilverRate)])}
+              onClick={() =>
+                setItems((prev) => [
+                  ...prev,
+                  createBlankItem(
+                    db.settings.defaultGstRate,
+                    getEffectiveDailyRates(db.settings, todayISO())
+                  ),
+                ])
+              }
             >
               <Plus className="w-3.5 h-3.5" /> Add Another Item
             </Button>
@@ -350,8 +381,14 @@ export const EstimatesPage: React.FC = () => {
           <Card className="bg-subtle/40">
             <CardBody className="p-4 flex flex-wrap items-center justify-between gap-4 text-xs tabular-nums">
               <div>
-                Net Wt: <strong>{valuation.totalNetWeight.toFixed(3)} g</strong> · Taxable:{' '}
-                <strong>{formatINR(valuation.taxableSubtotal)}</strong> · Tax:{' '}
+                Net Wt: <strong>{valuation.totalNetWeight.toFixed(3)} g</strong>
+                {valuation.totalWastageWeight > 0 && (
+                  <>
+                    {' '}· Wastage Wt: <strong>{valuation.totalWastageWeight.toFixed(3)} g</strong> · Billable Wt:{' '}
+                    <strong>{valuation.totalBillableWeight.toFixed(3)} g</strong>
+                  </>
+                )}
+                {' '}· Taxable: <strong>{formatINR(valuation.taxableSubtotal)}</strong> · Tax:{' '}
                 <strong>{formatINR(valuation.totalTax)}</strong>
               </div>
               <div className="text-base font-bold text-brand">

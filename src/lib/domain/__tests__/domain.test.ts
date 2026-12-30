@@ -170,7 +170,9 @@ describe('Jewellery Valuation Engine', () => {
     expect(item.lineTotal).toBe(108150);
   });
 
-  it('applies purity adjustment to gold value (22K = 91.6% of rate)', () => {
+  it('does not re-apply purity % to a quality-specific rate (avoids 22K underbilling)', () => {
+    // A 22K rate entered/saved (e.g., 22K / 916 Gold saved rate) is already the 22K price.
+    // Multiplying it again by 91.6% would underbill by ~8.4% — purityPercent stays descriptive only.
     const item = calculateLineItem(
       {
         id: '6',
@@ -196,12 +198,78 @@ describe('Jewellery Valuation Engine', () => {
       true
     );
     expect(item.netWeight).toBe(10);
-    expect(item.goldValue).toBe(91600); // 10 * 10000 * 91.6% = 91600
+    expect(item.goldValue).toBe(100000); // 10g × ₹10,000/g (22K rate) — no second purity discount
     expect(item.wastage).toBe(0);
-    expect(item.taxableValue).toBe(91600);
-    expect(item.cgst).toBe(1374);
-    expect(item.sgst).toBe(1374);
-    expect(item.lineTotal).toBe(94348);
+    expect(item.taxableValue).toBe(100000);
+    expect(item.cgst).toBe(1500);
+    expect(item.sgst).toBe(1500);
+    expect(item.lineTotal).toBe(103000);
+  });
+
+  it('adds wastage weight to net weight (weight_grams mode) for billable metal weight', () => {
+    const item = calculateLineItem(
+      {
+        id: '7',
+        description: 'Gold Chain with 2g wastage',
+        metalType: 'gold',
+        quality: '22K / 916',
+        hsnCode: '7113',
+        quantity: 1,
+        grossWeight: 10,
+        stoneWeight: 0,
+        ratePerGram: 10000,
+        wastageMode: 'weight_grams',
+        wastageInput: 2, // 2g wastage weight added to 10g net weight
+        labourMode: 'flat',
+        labourInput: 0,
+        stoneCharges: 0,
+        otherCharges: 0,
+        discount: 0,
+        gstRatePercent: 3,
+        taxInclusive: false,
+      },
+      true
+    );
+    expect(item.netWeight).toBe(10);
+    expect(item.wastageWeight).toBe(2);
+    expect(item.billableWeight).toBe(12);
+    expect(item.goldValue).toBe(100000);
+    expect(item.wastage).toBe(20000); // 2g × ₹10,000/g
+    expect(item.taxableValue).toBe(120000); // (10 + 2)g × ₹10,000/g
+    expect(item.cgst).toBe(1800);
+    expect(item.sgst).toBe(1800);
+    expect(item.lineTotal).toBe(123600);
+  });
+
+  it('adds weight-percentage wastage to billable weight at the metal rate', () => {
+    const item = calculateLineItem(
+      {
+        id: '8',
+        description: 'Bangle with 10% weight wastage',
+        metalType: 'gold',
+        quality: '22K / 916',
+        hsnCode: '7113',
+        quantity: 1,
+        grossWeight: 10,
+        stoneWeight: 0,
+        ratePerGram: 10000,
+        wastageMode: 'percent_weight',
+        wastageInput: 10,
+        labourMode: 'flat',
+        labourInput: 0,
+        stoneCharges: 0,
+        otherCharges: 0,
+        discount: 0,
+        gstRatePercent: 3,
+        taxInclusive: false,
+      },
+      true
+    );
+    expect(item.netWeight).toBe(10);
+    expect(item.wastageWeight).toBe(1);
+    expect(item.billableWeight).toBe(11);
+    expect(item.wastage).toBe(10000);
+    expect(item.taxableValue).toBe(110000);
   });
 
   it('preserves original breakdown when using manual combined override', () => {
@@ -316,6 +384,126 @@ describe('Jewellery Valuation Engine', () => {
     expect(doc.totalTax).toBe(4890);
     expect(doc.exchangeAssessedValue).toBe(80000);
     expect(doc.grandTotal).toBe(87890);
+  });
+
+  it('keeps item-level tax & totals in sync after invoice-level discount', () => {
+    const baseItem = {
+      id: '1',
+      description: 'Gold Item',
+      metalType: 'gold' as const,
+      quality: '22K / 916',
+      hsnCode: '7113',
+      quantity: 1,
+      grossWeight: 10,
+      stoneWeight: 0,
+      ratePerGram: 10000,
+      wastageMode: 'flat' as const,
+      wastageInput: 0,
+      labourMode: 'flat' as const,
+      labourInput: 0,
+      stoneCharges: 0,
+      otherCharges: 0,
+      discount: 0,
+      gstRatePercent: 3,
+      taxInclusive: false,
+    };
+    const doc = calculateDocumentValuation({
+      items: [
+        { ...baseItem, id: '1' },
+        { ...baseItem, id: '2' },
+      ],
+      supplierStateCode: '33',
+      placeOfSupplyCode: '33',
+      invoiceDiscount: 20000, // 10% of 200000
+    });
+    expect(doc.validationErrors).toEqual([]);
+    expect(doc.taxableSubtotal).toBe(180000);
+    expect(doc.totalTax).toBe(5400);
+    expect(doc.grandTotal).toBe(185400);
+    expect(doc.items[0].taxableValue).toBe(90000);
+    expect(doc.items[0].totalTax).toBe(2700);
+    expect(doc.items[0].lineTotal).toBe(92700);
+    expect(doc.items[1].taxableValue).toBe(90000);
+    expect(doc.items[1].lineTotal).toBe(92700);
+    expect(doc.items[0].lineTotal + doc.items[1].lineTotal).toBe(doc.grandTotal);
+  });
+
+  it('applies pre-GST old gold exchange to taxable value and syncs item totals', () => {
+    const doc = calculateDocumentValuation({
+      items: [
+        {
+          id: '1',
+          description: 'Gold Item',
+          metalType: 'gold',
+          quality: '22K / 916',
+          hsnCode: '7113',
+          quantity: 1,
+          grossWeight: 10,
+          stoneWeight: 0,
+          ratePerGram: 10000,
+          wastageMode: 'flat',
+          wastageInput: 0,
+          labourMode: 'flat',
+          labourInput: 0,
+          stoneCharges: 0,
+          otherCharges: 0,
+          discount: 0,
+          gstRatePercent: 3,
+          taxInclusive: false,
+        },
+      ],
+      supplierStateCode: '33',
+      placeOfSupplyCode: '33',
+      exchange: {
+        enabled: true,
+        grossWeight: 1,
+        touchPercent: 100,
+        ratePerGram: 10000,
+        deductionAmount: 0,
+        taxTreatment: 'before_gst',
+      },
+    });
+    expect(doc.validationErrors).toEqual([]);
+    expect(doc.exchangeAssessedValue).toBe(10000);
+    expect(doc.taxableSubtotal).toBe(90000);
+    expect(doc.totalTax).toBe(2700);
+    expect(doc.grandTotal).toBe(92700);
+    expect(doc.items[0].taxableValue).toBe(90000);
+    expect(doc.items[0].lineTotal).toBe(92700);
+  });
+
+  it('validates missing description, quality, zero rate, and excessive invoice discount', () => {
+    const doc = calculateDocumentValuation({
+      items: [
+        {
+          id: '1',
+          description: '   ',
+          metalType: 'gold',
+          quality: '',
+          hsnCode: '7113',
+          quantity: 1,
+          grossWeight: 10,
+          stoneWeight: 0,
+          ratePerGram: 0,
+          wastageMode: 'flat',
+          wastageInput: 0,
+          labourMode: 'flat',
+          labourInput: 0,
+          stoneCharges: 0,
+          otherCharges: 0,
+          discount: 0,
+          gstRatePercent: 3,
+          taxInclusive: false,
+        },
+      ],
+      supplierStateCode: '33',
+      placeOfSupplyCode: '33',
+      invoiceDiscount: 5000,
+    });
+    expect(doc.validationErrors.some((e) => e.includes('Description is required'))).toBe(true);
+    expect(doc.validationErrors.some((e) => e.includes('Quality / purity is required'))).toBe(true);
+    expect(doc.validationErrors.some((e) => e.includes('Enter rate per gram manually'))).toBe(true);
+    expect(doc.validationErrors.some((e) => e.includes('Invoice discount cannot exceed'))).toBe(true);
   });
 });
 

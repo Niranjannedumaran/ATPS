@@ -24,7 +24,7 @@ import { formatINR } from '@/lib/domain/money';
 import { createId, formatDateIN, todayISO } from '@/lib/utils';
 import type { EstimateStatus } from '@/types/models';
 
-function createBlankItem(defaultGst = 3): ValuationItemInput {
+function createBlankItem(defaultGst = 3, dailyGoldRate = 0, dailySilverRate = 0): ValuationItemInput {
   return {
     id: createId(),
     description: '',
@@ -34,7 +34,7 @@ function createBlankItem(defaultGst = 3): ValuationItemInput {
     quantity: 1,
     grossWeight: 0,
     stoneWeight: 0,
-    ratePerGram: 0,
+    ratePerGram: dailyGoldRate || 0,
     wastageMode: 'flat',
     wastageInput: 0,
     labourMode: 'flat',
@@ -65,7 +65,9 @@ export const EstimatesPage: React.FC = () => {
   const [estimateDate, setEstimateDate] = useState(todayISO());
   const [validUntil, setValidUntil] = useState('');
   const [placeOfSupplyCode, setPlaceOfSupplyCode] = useState(db.settings.stateCode || '33');
-  const [items, setItems] = useState<ValuationItemInput[]>([createBlankItem(db.settings.defaultGstRate)]);
+  const [items, setItems] = useState<ValuationItemInput[]>([
+    createBlankItem(db.settings.defaultGstRate, db.settings.dailyGoldRate, db.settings.dailySilverRate),
+  ]);
   const [invoiceDiscount, setInvoiceDiscount] = useState(0);
   const [notes, setNotes] = useState('');
 
@@ -73,7 +75,7 @@ export const EstimatesPage: React.FC = () => {
   useEffect(() => {
     if (estimatePrefillProducts.length === 0) return;
     const prefilled: ValuationItemInput[] = estimatePrefillProducts.map((p) => ({
-      ...createBlankItem(db.settings.defaultGstRate),
+      ...createBlankItem(db.settings.defaultGstRate, db.settings.dailyGoldRate, db.settings.dailySilverRate),
       productId: p.id,
       description: p.name,
       metalType: p.metalType,
@@ -108,7 +110,7 @@ export const EstimatesPage: React.FC = () => {
     setEstimateDate(todayISO());
     setValidUntil('');
     setPlaceOfSupplyCode(db.settings.stateCode || '33');
-    setItems([createBlankItem(db.settings.defaultGstRate)]);
+    setItems([createBlankItem(db.settings.defaultGstRate, db.settings.dailyGoldRate, db.settings.dailySilverRate)]);
     setInvoiceDiscount(0);
     setNotes('');
     setBuilderOpen(true);
@@ -339,7 +341,7 @@ export const EstimatesPage: React.FC = () => {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => setItems((prev) => [...prev, createBlankItem(db.settings.defaultGstRate)])}
+              onClick={() => setItems((prev) => [...prev, createBlankItem(db.settings.defaultGstRate, db.settings.dailyGoldRate, db.settings.dailySilverRate)])}
             >
               <Plus className="w-3.5 h-3.5" /> Add Another Item
             </Button>

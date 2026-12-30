@@ -111,6 +111,9 @@ export function createDefaultSettings(): ShopSettings {
     panWarningEnabled: true,
     defaultGstRate: 3,
     defaultExchangeTreatment: 'after_gst',
+    dailyGoldRate: 0,
+    dailySilverRate: 0,
+    dailyRateDate: todayISO(),
     termsAndConditions:
       '1. Goods once sold will be taken back or exchanged only as per APTS Jewellers exchange policy.\n2. Subject to Tirupattur Jurisdiction only.\n3. Please verify weight, purity, and invoice details before leaving the counter.',
     updatedAt: nowISO(),

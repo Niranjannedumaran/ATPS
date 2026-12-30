@@ -72,6 +72,10 @@ export interface ShopSettings {
   panWarningEnabled: boolean;
   defaultGstRate: number;
   defaultExchangeTreatment: ExchangeTaxTreatment;
+  /** Daily editable metal rates (gold & silver) — refreshable each day */
+  dailyGoldRate: number;
+  dailySilverRate: number;
+  dailyRateDate: string; // YYYY-MM-DD when these daily rates were set
   termsAndConditions: string;
   updatedAt: string;
 }

@@ -215,7 +215,34 @@ export const SettingsPage: React.FC = () => {
                 />
               </Field>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-line">
+              <Field label="Today's Gold Rate (₹/g)">
+                <Input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={form.dailyGoldRate === 0 ? '' : form.dailyGoldRate}
+                  onChange={(e) => setForm((f) => ({ ...f, dailyGoldRate: e.target.value === '' ? 0 : Number(e.target.value) }))}
+                  placeholder="e.g., 7500"
+                />
+              </Field>
+              <Field label="Today's Silver Rate (₹/g)">
+                <Input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={form.dailySilverRate === 0 ? '' : form.dailySilverRate}
+                  onChange={(e) => setForm((f) => ({ ...f, dailySilverRate: e.target.value === '' ? 0 : Number(e.target.value) }))}
+                  placeholder="e.g., 95"
+                />
+              </Field>
+              <Field label="Daily Rate Date">
+                <Input
+                  type="date"
+                  value={form.dailyRateDate}
+                  onChange={(e) => setForm((f) => ({ ...f, dailyRateDate: e.target.value }))}
+                />
+              </Field>
               <Field label="PAN Reminder Threshold (₹)">
                 <Input
                   type="number"

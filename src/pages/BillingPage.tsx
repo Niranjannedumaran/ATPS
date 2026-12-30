@@ -29,7 +29,7 @@ import { amountToIndianWords } from '@/lib/domain/numberToWords';
 import { createId, todayISO } from '@/lib/utils';
 import type { PaymentMethod } from '@/lib/domain/payments';
 
-function newBlankItem(defaultGst = 3): ValuationItemInput {
+function newBlankItem(defaultGst = 3, dailyGoldRate = 0, dailySilverRate = 0): ValuationItemInput {
   return {
     id: createId(),
     description: '',
@@ -39,7 +39,7 @@ function newBlankItem(defaultGst = 3): ValuationItemInput {
     quantity: 1,
     grossWeight: 0,
     stoneWeight: 0,
-    ratePerGram: 0,
+    ratePerGram: dailyGoldRate || 0,
     wastageMode: 'flat',
     wastageInput: 0,
     labourMode: 'flat',
@@ -62,13 +62,17 @@ export const BillingPage: React.FC = () => {
     createInvoice,
     createReceipt,
     setPrintInvoiceId,
+    updateSettings,
+    setActivePage,
   } = useCrm();
   const toast = useToast();
 
   const [customerId, setCustomerId] = useState('');
   const [invoiceDate, setInvoiceDate] = useState(todayISO());
   const [placeOfSupplyCode, setPlaceOfSupplyCode] = useState(db.settings.stateCode || '33');
-  const [items, setItems] = useState<ValuationItemInput[]>([newBlankItem(db.settings.defaultGstRate)]);
+  const [items, setItems] = useState<ValuationItemInput[]>([
+    newBlankItem(db.settings.defaultGstRate, db.settings.dailyGoldRate, db.settings.dailySilverRate),
+  ]);
   const [invoiceDiscount, setInvoiceDiscount] = useState(0);
   const [notes, setNotes] = useState('');
   const generateOrderRef = () => {
@@ -154,6 +158,17 @@ export const BillingPage: React.FC = () => {
     db.settings.panWarningEnabled
   );
 
+  // --- Daily Rate Refresh ---
+  const today = todayISO();
+  const dailyRateNeedsRefresh = db.settings.dailyRateDate !== today && (db.settings.dailyGoldRate > 0 || db.settings.dailySilverRate > 0);
+
+  const handleRefreshDailyRates = () => {
+    if (window.confirm('Clear today’s gold and silver rates and start fresh for a new day? New items will use the rates you set in Settings.')) {
+      updateSettings({ dailyGoldRate: 0, dailySilverRate: 0, dailyRateDate: today });
+      toast.success('Daily rates cleared for new day. Enter today’s rates in Settings → Shop Settings.');
+    }
+  };
+
   const handleQuickCustomer = (e: React.FormEvent) => {
     e.preventDefault();
     const res = addCustomer({
@@ -179,7 +194,7 @@ export const BillingPage: React.FC = () => {
   };
 
   const resetForm = () => {
-    setItems([newBlankItem(db.settings.defaultGstRate)]);
+    setItems([newBlankItem(db.settings.defaultGstRate, db.settings.dailyGoldRate, db.settings.dailySilverRate)]);
     setInvoiceDiscount(0);
     setNotes('');
     setSourceEstimateId(undefined);
@@ -288,6 +303,43 @@ export const BillingPage: React.FC = () => {
           Loaded from Estimate <strong>{sourceEstimateNumber}</strong>. Exact rates &amp; valuations preserved.
         </div>
       )}
+
+      {/* Daily Rate Card */}
+      <Card className="border-gold/25 bg-gold-soft/40">
+        <CardBody className="p-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-col sm:flex-row gap-2 text-xs">
+              <span className="text-ink-muted">Today’s Daily Rates:</span>
+              <span className="font-semibold text-ink">
+                Gold: {db.settings.dailyGoldRate > 0 ? formatINR(db.settings.dailyGoldRate) + '/g' : 'Not set'}
+              </span>
+              <span className="font-semibold text-ink">
+                Silver: {db.settings.dailySilverRate > 0 ? formatINR(db.settings.dailySilverRate) + '/g' : 'Not set'}
+              </span>
+              <span className="text-[10px] text-ink-muted">{db.settings.dailyRateDate}</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleRefreshDailyRates}
+                disabled={!dailyRateNeedsRefresh}
+                className="text-xs"
+              >
+                <RefreshCw className="w-3 h-3" /> Refresh for New Day
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setActivePage('settings')}
+                className="text-xs"
+              >
+                Edit Rates
+              </Button>
+            </div>
+          </div>
+        </CardBody>
+      </Card>
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
         {/* LEFT: Entry Form */}
@@ -405,7 +457,12 @@ export const BillingPage: React.FC = () => {
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => setItems((prev) => [...prev, newBlankItem(db.settings.defaultGstRate)])}
+                onClick={() =>
+                  setItems((prev) => [
+                    ...prev,
+                    newBlankItem(db.settings.defaultGstRate, db.settings.dailyGoldRate, db.settings.dailySilverRate),
+                  ])
+                }
               >
                 <Plus className="w-3.5 h-3.5" /> Add Item
               </Button>

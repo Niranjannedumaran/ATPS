@@ -299,7 +299,85 @@ interface CrmContextValue {
 const CrmContext = createContext<CrmContextValue | null>(null);
 
 const THEME_KEY = 'apts_crm_theme';
-const SESSION_AUTH_KEY = 'apts_crm_session_admin_id';
+const SESSION_AUTH_KEY = 'apts_crm_session_admin_id'; // legacy sessionStorage key
+const AUTH_CACHE_KEY = 'apts_crm_auth_cache_v1';
+/**
+ * Browser session cache lifetime. After the last activity (or tab/browser exit,
+ * whose timestamp is flushed on pagehide) the admin can re-enter without login
+ * for 15 minutes; afterwards the cached session expires and login is required.
+ */
+const SESSION_CACHE_MS = 15 * 60 * 1000;
+
+interface CachedAuthSession {
+  adminId: string;
+  lastActivityAt: number;
+}
+
+function readCachedAuthSession(): CachedAuthSession | null {
+  try {
+    const raw = localStorage.getItem(AUTH_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<CachedAuthSession>;
+    if (
+      typeof parsed.adminId !== 'string' ||
+      !parsed.adminId ||
+      typeof parsed.lastActivityAt !== 'number'
+    ) {
+      localStorage.removeItem(AUTH_CACHE_KEY);
+      return null;
+    }
+    if (Date.now() - parsed.lastActivityAt > SESSION_CACHE_MS) {
+      localStorage.removeItem(AUTH_CACHE_KEY);
+      return null;
+    }
+    return { adminId: parsed.adminId, lastActivityAt: parsed.lastActivityAt };
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedAuthSession(adminId: string): void {
+  try {
+    const session: CachedAuthSession = { adminId, lastActivityAt: Date.now() };
+    localStorage.setItem(AUTH_CACHE_KEY, JSON.stringify(session));
+  } catch {
+    // Private mode / storage unavailable — in-memory auth still works for the tab.
+  }
+}
+
+function clearCachedAuthSession(): void {
+  try {
+    localStorage.removeItem(AUTH_CACHE_KEY);
+  } catch {
+    // ignore
+  }
+  try {
+    sessionStorage.removeItem(SESSION_AUTH_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+/** One-time migration from the old sessionStorage-only login. */
+function migrateLegacySession(): CachedAuthSession | null {
+  try {
+    const legacy = sessionStorage.getItem(SESSION_AUTH_KEY);
+    if (legacy) {
+      writeCachedAuthSession(legacy);
+      sessionStorage.removeItem(SESSION_AUTH_KEY);
+      return { adminId: legacy, lastActivityAt: Date.now() };
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+function getInitialAuth(): { adminId: string; authenticated: boolean } {
+  const cached = readCachedAuthSession() ?? migrateLegacySession();
+  if (cached) return { adminId: cached.adminId, authenticated: true };
+  return { adminId: 'admin-01', authenticated: false };
+}
 
 function recalculateInvoicesWithReceipts(
   invoices: Invoice[],
@@ -317,12 +395,9 @@ function stockStatusFromQty(qty: number): Product['stockStatus'] {
 export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [db, setDb] = useState<DatabaseState>(() => createInitialEmptyDatabase());
   const [loading, setLoading] = useState(true);
-  const [activeAdminId, setActiveAdminIdState] = useState<string>(
-    () => sessionStorage.getItem(SESSION_AUTH_KEY) || 'admin-01'
-  );
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() =>
-    Boolean(sessionStorage.getItem(SESSION_AUTH_KEY))
-  );
+  const [initialAuth] = useState(getInitialAuth);
+  const [activeAdminId, setActiveAdminIdState] = useState<string>(initialAuth.adminId);
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(initialAuth.authenticated);
   const [activePage, setActivePage] = useState<NavPage>('dashboard');
   const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
   const [billingDraft, setBillingDraft] = useState<BillingDraft | null>(null);
@@ -647,6 +722,73 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return db.admins.find((a) => a.id === activeAdminId) ?? db.admins[0];
   }, [db.admins, activeAdminId]);
 
+  // 15-minute cached browser session. Activity slides the expiry forward; tab
+  // exit flushes the timestamp; an expired/missing cache logs the admin out.
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    writeCachedAuthSession(activeAdminId);
+    let lastWrite = 0;
+    const touch = (force = false) => {
+      const now = Date.now();
+      if (!force && now - lastWrite < 20_000) return;
+      lastWrite = now;
+      writeCachedAuthSession(activeAdminId);
+    };
+    const onActivity = () => touch(false);
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (!readCachedAuthSession()) {
+        clearCachedAuthSession();
+        setIsAuthenticated(false);
+        return;
+      }
+      touch(true);
+    };
+    const onHide = () => touch(true);
+    const onStorage = (e: StorageEvent) => {
+      // Log out in every open tab when the session cache is removed elsewhere.
+      if (e.key === AUTH_CACHE_KEY && !e.newValue) setIsAuthenticated(false);
+    };
+    const expiryTimer = window.setInterval(() => {
+      if (!readCachedAuthSession()) {
+        clearCachedAuthSession();
+        setIsAuthenticated(false);
+      }
+    }, 15_000);
+
+    window.addEventListener('click', onActivity);
+    window.addEventListener('keydown', onActivity);
+    window.addEventListener('scroll', onActivity, { passive: true });
+    window.addEventListener('touchstart', onActivity, { passive: true });
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
+    window.addEventListener('pagehide', onHide);
+    window.addEventListener('beforeunload', onHide);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.clearInterval(expiryTimer);
+      window.removeEventListener('click', onActivity);
+      window.removeEventListener('keydown', onActivity);
+      window.removeEventListener('scroll', onActivity);
+      window.removeEventListener('touchstart', onActivity);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
+      window.removeEventListener('pagehide', onHide);
+      window.removeEventListener('beforeunload', onHide);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, [isAuthenticated, activeAdminId]);
+
+  // A restored cached session must still belong to an active administrator.
+  useEffect(() => {
+    if (loading || !isAuthenticated) return;
+    const stillActive = db.admins.some((a) => a.id === activeAdminId && a.isActive);
+    if (!stillActive) {
+      clearCachedAuthSession();
+      setIsAuthenticated(false);
+    }
+  }, [loading, isAuthenticated, db.admins, activeAdminId]);
+
   /**
    * Switch the active operator only after re-verifying that operator's own
    * password. Never allows silently impersonating another administrator.
@@ -664,7 +806,7 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { ok: false, error: 'Incorrect password for this administrator.' };
     }
     setActiveAdminIdState(target.id);
-    sessionStorage.setItem(SESSION_AUTH_KEY, target.id);
+    writeCachedAuthSession(target.id);
     return { ok: true };
   }, []);
 
@@ -697,7 +839,7 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       setActiveAdminIdState(admin.id);
       setIsAuthenticated(true);
-      sessionStorage.setItem(SESSION_AUTH_KEY, admin.id);
+      writeCachedAuthSession(admin.id);
 
       // Transparently upgrade any legacy plaintext password to salted SHA-256.
       if (!isHashedPassword(admin.password)) {
@@ -745,8 +887,8 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const logout = useCallback(() => {
+    clearCachedAuthSession();
     setIsAuthenticated(false);
-    sessionStorage.removeItem(SESSION_AUTH_KEY);
   }, []);
 
   const hasPermission = useCallback(

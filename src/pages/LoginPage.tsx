@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Lock, User, AlertCircle } from 'lucide-react';
+import { Lock, User, AlertCircle, Clock } from 'lucide-react';
 import { useCrm } from '@/context/CrmContext';
 import { Button, Card, CardBody, Field, Input } from '@/components/ui/Primitives';
 import { BisHallmarkLogo } from '@/components/print/BisHallmarkLogo';
@@ -78,6 +78,13 @@ export const LoginPage: React.FC = () => {
 
           <p className="text-center text-[11px] text-ink-muted">
             Your name will automatically fill as Salesperson &amp; Managing Admin on bills you create.
+          </p>
+          <p className="flex items-start justify-center gap-1.5 text-center text-[10.5px] leading-relaxed text-ink-muted/90">
+            <Clock className="w-3.5 h-3.5 mt-px shrink-0 text-gold" />
+            <span>
+              Closing the tab or browser keeps you signed in for <strong>15 minutes</strong> on this
+              device; after that the session expires. Use <strong>Logout</strong> to end it immediately.
+            </span>
           </p>
         </CardBody>
       </Card>

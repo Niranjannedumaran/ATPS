@@ -130,3 +130,9 @@
 ## 12. Administrator Access
 - **Father (Admin 01) and Rishi (Admin 02) are full owner accounts** with every permission (`view, create, edit, delete, cancel, export, manage_settings, manage_admins`). The owner role bypasses permission checks.
 - The full-access grant is enforced on data normalization for the Father/Rishi identities (id `admin-01`/`admin-02`, username or name `father`/`rishi`), so existing cloud/local workspaces receive it automatically; Wife and Jeeva retain their configured roles.
+
+## 13. Browser Session Cache (15 minutes)
+- Login creates a cached session in `localStorage` containing only `{ adminId, lastActivityAt }` — never a password or token.
+- The session stays valid for **15 minutes after the last activity**. Click, key, scroll and touch events slide the expiry (writes throttled to once per 20 s); `pagehide`/`beforeunload` flush the exit time, so closing the tab/browser allows re-entry without logging in again for up to 15 minutes.
+- A 15-second expiry check plus a visibility/focus check logs the admin out once the window passes 15 minutes; an expired or malformed cache is deleted. Manual **Logout** clears the cache immediately, and logging out in one tab logs out all open tabs via the `storage` event.
+- A restored session is rejected if its administrator no longer exists or is inactive. Legacy `sessionStorage` logins are migrated once into the cached session.

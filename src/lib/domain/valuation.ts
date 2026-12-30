@@ -202,7 +202,11 @@ export function calculateLineItem(
 
   // Net weight is entered as total line weight or single-piece weight multiplied by qty?
   // Standard Indian jewellery billing (matching APTS legacy invoice) records total Grs.Wt / Stone.Wt / Net.Wt per line.
-  const goldValuePaise = mulPaise(ratePaise, netWeight);
+  // Apply purity adjustment when purityPercent is set (e.g., 22K = 91.6% of pure rate).
+  const goldValueAt100PercentPaise = mulPaise(ratePaise, netWeight);
+  const purityFactor =
+    item.purityPercent && item.purityPercent > 0 ? item.purityPercent / 100 : 1;
+  const goldValuePaise = mulPaise(goldValueAt100PercentPaise, purityFactor);
 
   // Wastage
   let wastagePaise: Paise = 0;
@@ -429,6 +433,31 @@ export function calculateDocumentValuation(params: {
     cgstTotalPaise = 0;
     sgstTotalPaise = 0;
     igstTotalPaise = 0;
+
+    // Update item-level results proportionally so item tax matches document totals
+    itemResults.forEach((r, idx) => {
+      const gstRate = Math.max(0, Number.isFinite(params.items[idx]?.gstRatePercent) ? params.items[idx].gstRatePercent : 0);
+      r.taxableValuePaise = Math.round(r.taxableValuePaise * ratio);
+      const recalculatedTax = percentOfPaise(r.taxableValuePaise, gstRate);
+      if (isIntraState) {
+        r.cgstPaise = Math.floor(recalculatedTax / 2);
+        r.sgstPaise = recalculatedTax - r.cgstPaise;
+        r.igstPaise = 0;
+      } else {
+        r.cgstPaise = 0;
+        r.sgstPaise = 0;
+        r.igstPaise = recalculatedTax;
+      }
+      r.totalTaxPaise = recalculatedTax;
+      r.lineTotalPaise = addPaise(r.taxableValuePaise, r.totalTaxPaise);
+      // Sync rupee convenience fields
+      r.taxableValue = fromPaise(r.taxableValuePaise);
+      r.cgst = fromPaise(r.cgstPaise);
+      r.sgst = fromPaise(r.sgstPaise);
+      r.igst = fromPaise(r.igstPaise);
+      r.totalTax = fromPaise(r.totalTaxPaise);
+      r.lineTotal = fromPaise(r.lineTotalPaise);
+    });
 
     for (const line of summaryMap.values()) {
       line.taxableValuePaise = Math.round(line.taxableValuePaise * ratio);

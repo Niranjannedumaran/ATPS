@@ -170,6 +170,40 @@ describe('Jewellery Valuation Engine', () => {
     expect(item.lineTotal).toBe(108150);
   });
 
+  it('applies purity adjustment to gold value (22K = 91.6% of rate)', () => {
+    const item = calculateLineItem(
+      {
+        id: '6',
+        description: '22K Gold Chain',
+        metalType: 'gold',
+        quality: '22K / 916',
+        purityPercent: 91.6,
+        hsnCode: '7113',
+        quantity: 1,
+        grossWeight: 10,
+        stoneWeight: 0,
+        ratePerGram: 10000,
+        wastageMode: 'flat',
+        wastageInput: 0,
+        labourMode: 'flat',
+        labourInput: 0,
+        stoneCharges: 0,
+        otherCharges: 0,
+        discount: 0,
+        gstRatePercent: 3,
+        taxInclusive: false,
+      },
+      true
+    );
+    expect(item.netWeight).toBe(10);
+    expect(item.goldValue).toBe(91600); // 10 * 10000 * 91.6% = 91600
+    expect(item.wastage).toBe(0);
+    expect(item.taxableValue).toBe(91600);
+    expect(item.cgst).toBe(1374);
+    expect(item.sgst).toBe(1374);
+    expect(item.lineTotal).toBe(94348);
+  });
+
   it('preserves original breakdown when using manual combined override', () => {
     const item = calculateLineItem(
       {

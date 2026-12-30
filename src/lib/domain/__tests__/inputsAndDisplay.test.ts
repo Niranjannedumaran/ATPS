@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseNonNegative } from '@/lib/utils';
+import { parseNonNegative, parseNumberInput } from '@/lib/utils';
 import { NIL, nilIfBlank, qtyDisplay, joinOrNil } from '../display';
 import {
   STANDARD_HSN_SUGGESTIONS,
@@ -42,6 +42,26 @@ describe('Numeric input clearing', () => {
     expect(parseNonNegative('0')).toBe(0);
     expect(parseNonNegative('12.5')).toBe(12.5);
     expect(parseNonNegative('3')).toBe(3);
+  });
+
+  it('parseNumberInput clears blanks to 0 but preserves negative and invalid values', () => {
+    expect(parseNumberInput('')).toBe(0);
+    expect(parseNumberInput('   ')).toBe(0);
+    expect(parseNumberInput('12.5')).toBe(12.5);
+    expect(parseNumberInput('-5')).toBe(-5);
+    expect(Number.isNaN(parseNumberInput('abc'))).toBe(true);
+  });
+});
+
+describe('Empty document validation', () => {
+  it('flags documents with no line items', () => {
+    const doc = calculateDocumentValuation({
+      items: [],
+      supplierStateCode: '33',
+      placeOfSupplyCode: '33',
+    });
+    expect(doc.validationErrors).toContain('Add at least one jewellery item.');
+    expect(doc.grandTotal).toBe(0);
   });
 });
 

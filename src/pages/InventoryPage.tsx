@@ -1,11 +1,21 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Boxes, Plus } from 'lucide-react';
+import {
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  CartesianGrid,
+  XAxis,
+  YAxis,
+  Tooltip,
+} from 'recharts';
 import { useCrm } from '@/context/CrmContext';
 import { useToast } from '@/context/ToastContext';
 import {
   Badge,
   Button,
   Card,
+  CardBody,
   CardHeader,
   CardTitle,
   EmptyState,
@@ -16,7 +26,7 @@ import {
   Select,
   Textarea,
 } from '@/components/ui/Primitives';
-import { formatDateTimeIN } from '@/lib/utils';
+import { formatDateTimeIN, parseNumberInput } from '@/lib/utils';
 import type { InventoryMovementType } from '@/types/models';
 
 export const InventoryPage: React.FC = () => {
@@ -30,11 +40,51 @@ export const InventoryPage: React.FC = () => {
   const [weightDelta, setWeightDelta] = useState<number>(0);
   const [remarks, setRemarks] = useState('');
 
+  const stockByCategory = useMemo(() => {
+    const map = new Map<string, { category: string; units: number; weight: number }>();
+    for (const p of db.products) {
+      const cur = map.get(p.category) ?? { category: p.category, units: 0, weight: 0 };
+      cur.units += p.stockQuantity;
+      cur.weight += p.stockQuantity * p.defaultNetWeight;
+      map.set(p.category, cur);
+    }
+    return Array.from(map.values())
+      .map((c) => ({ ...c, weight: Number(c.weight.toFixed(3)) }))
+      .sort((a, b) => b.units - a.units);
+  }, [db.products]);
+
+  const totalStockUnits = useMemo(
+    () => db.products.reduce((s, p) => s + p.stockQuantity, 0),
+    [db.products]
+  );
+  const totalStockWeight = useMemo(
+    () => db.products.reduce((s, p) => s + p.stockQuantity * p.defaultNetWeight, 0),
+    [db.products]
+  );
+
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!productId) {
+      toast.error('Please select a product.');
+      return;
+    }
+    if (!Number.isFinite(quantityDelta) || !Number.isFinite(weightDelta)) {
+      toast.error('Quantity and weight must be valid numbers.');
+      return;
+    }
+    if (quantityDelta === 0 && weightDelta === 0) {
+      toast.error('Enter a quantity or weight adjustment.');
+      return;
+    }
     const isOut = movementType === 'stock_out' || movementType === 'sale';
-    const qty = isOut ? -Math.abs(quantityDelta) : quantityDelta;
-    const wt = isOut ? -Math.abs(weightDelta) : weightDelta;
+    if (movementType !== 'adjustment') {
+      if (quantityDelta < 0 || weightDelta < 0) {
+        toast.error('Use positive values for stock in/out (direction is set by movement type), or choose Manual Adjustment for +/- entries.');
+        return;
+      }
+    }
+    const qty = isOut ? -quantityDelta : quantityDelta;
+    const wt = isOut ? -weightDelta : weightDelta;
     const res = recordInventoryMovement({
       productId,
       movementType,
@@ -69,6 +119,62 @@ export const InventoryPage: React.FC = () => {
           </Button>
         }
       />
+
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <Card>
+          <CardBody className="py-3">
+            <div className="text-[10px] uppercase tracking-wide text-ink-muted">Products</div>
+            <div className="text-xl font-bold tabular-nums text-ink">{db.products.length}</div>
+          </CardBody>
+        </Card>
+        <Card>
+          <CardBody className="py-3">
+            <div className="text-[10px] uppercase tracking-wide text-ink-muted">Stock Units</div>
+            <div className="text-xl font-bold tabular-nums text-ink">{totalStockUnits}</div>
+          </CardBody>
+        </Card>
+        <Card>
+          <CardBody className="py-3">
+            <div className="text-[10px] uppercase tracking-wide text-ink-muted">Stock Weight</div>
+            <div className="text-xl font-bold tabular-nums text-ink">
+              {totalStockWeight.toFixed(3)} g
+            </div>
+          </CardBody>
+        </Card>
+        <Card>
+          <CardBody className="py-3">
+            <div className="text-[10px] uppercase tracking-wide text-ink-muted">Ledger Entries</div>
+            <div className="text-xl font-bold tabular-nums text-ink">
+              {db.inventoryMovements.length}
+            </div>
+          </CardBody>
+        </Card>
+      </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Stock by Category</CardTitle>
+        </CardHeader>
+        <CardBody className="h-[230px]">
+          {stockByCategory.length === 0 ? (
+            <EmptyState
+              icon={<Boxes className="w-5 h-5" />}
+              title="No catalogue stock yet"
+              description="Add products with stock quantities to visualise inventory by category."
+            />
+          ) : (
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={stockByCategory} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--border-line)" />
+                <XAxis dataKey="category" tick={{ fontSize: 10 }} interval={0} />
+                <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
+                <Tooltip formatter={(val: number) => `${val} units`} />
+                <Bar dataKey="units" name="Stock Units" fill="#0c3b4e" radius={[4, 4, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          )}
+        </CardBody>
+      </Card>
 
       <Card>
         <CardHeader>
@@ -170,10 +276,7 @@ export const InventoryPage: React.FC = () => {
                 type="number"
                 placeholder="0"
                 value={quantityDelta === 0 ? '' : quantityDelta}
-                onChange={(e) => {
-                  const n = Number(e.target.value);
-                  setQuantityDelta(e.target.value === '' || !Number.isFinite(n) ? 0 : n);
-                }}
+                onChange={(e) => setQuantityDelta(parseNumberInput(e.target.value))}
               />
             </Field>
             <Field label="Weight Delta (g)">
@@ -182,10 +285,7 @@ export const InventoryPage: React.FC = () => {
                 step="0.001"
                 placeholder="0"
                 value={weightDelta === 0 ? '' : weightDelta}
-                onChange={(e) => {
-                  const n = Number(e.target.value);
-                  setWeightDelta(e.target.value === '' || !Number.isFinite(n) ? 0 : n);
-                }}
+                onChange={(e) => setWeightDelta(parseNumberInput(e.target.value))}
               />
             </Field>
           </div>

@@ -17,7 +17,7 @@ import {
 } from '@/components/ui/Primitives';
 import { DEFAULT_EXPENSE_CATEGORIES } from '@/lib/db/defaults';
 import { formatINR } from '@/lib/domain/money';
-import { formatDateIN, parseNonNegative, todayISO } from '@/lib/utils';
+import { formatDateIN, parseNumberInput, todayISO } from '@/lib/utils';
 import type { ExpenseCategory } from '@/types/models';
 import type { PaymentMethod } from '@/lib/domain/payments';
 
@@ -164,7 +164,7 @@ export const ExpensesPage: React.FC = () => {
                 min="0"
                 step="0.01"
                 value={amount || ''}
-                onChange={(e) => setAmount(parseNonNegative(e.target.value))}
+                onChange={(e) => setAmount(parseNumberInput(e.target.value))}
                 placeholder="0"
               />
             </Field>

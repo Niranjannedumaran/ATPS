@@ -1,5 +1,25 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowLeft, Plus, Phone, MapPin, FileText, Wallet, MessageSquare } from 'lucide-react';
+import {
+  ArrowLeft,
+  Plus,
+  Phone,
+  MapPin,
+  FileText,
+  Wallet,
+  MessageSquare,
+  BadgeCheck,
+  TrendingUp,
+} from 'lucide-react';
+import {
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  CartesianGrid,
+  XAxis,
+  YAxis,
+  Tooltip,
+  Legend,
+} from 'recharts';
 import { useCrm } from '@/context/CrmContext';
 import { useToast } from '@/context/ToastContext';
 import {
@@ -16,6 +36,7 @@ import {
 } from '@/components/ui/Primitives';
 import { formatINR } from '@/lib/domain/money';
 import { formatDateIN, formatDateTimeIN } from '@/lib/utils';
+import { SettleOutstandingModal } from '@/components/customers/SettleOutstandingModal';
 
 type TabKey = 'invoices' | 'estimates' | 'receipts' | 'notes' | 'activity';
 
@@ -34,6 +55,7 @@ export const CustomerDetailPage: React.FC = () => {
   const [tab, setTab] = useState<TabKey>('invoices');
   const [noteType, setNoteType] = useState<'note' | 'follow_up' | 'call' | 'visit'>('note');
   const [noteContent, setNoteContent] = useState('');
+  const [settleTarget, setSettleTarget] = useState<{ invoiceId?: string } | null>(null);
 
   const customer = db.customers.find((c) => c.id === selectedCustomerId);
 
@@ -57,6 +79,27 @@ export const CustomerDetailPage: React.FC = () => {
     () => db.customerActivities.filter((a) => a.customerId === selectedCustomerId),
     [db.customerActivities, selectedCustomerId]
   );
+
+  const monthlyActivity = useMemo(() => {
+    const now = new Date();
+    const months: { key: string; label: string }[] = [];
+    for (let i = 5; i >= 0; i -= 1) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      months.push({
+        key: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`,
+        label: d.toLocaleString('en-IN', { month: 'short' }),
+      });
+    }
+    return months.map((m) => ({
+      month: m.label,
+      purchases: invoices
+        .filter((i) => i.status === 'issued' && i.invoiceDate.startsWith(m.key))
+        .reduce((s, i) => s + i.grandTotal, 0),
+      payments: receipts
+        .filter((r) => r.status === 'valid' && r.receiptDate.startsWith(m.key))
+        .reduce((s, r) => s + r.amountReceived, 0),
+    }));
+  }, [invoices, receipts]);
 
   if (!customer) {
     return (
@@ -109,16 +152,28 @@ export const CustomerDetailPage: React.FC = () => {
         title={`${customer.fullName} (${customer.customerCode})`}
         description={`Category: ${customer.category}${customer.ratingStatus ? ` · Status: ${customer.ratingStatus}` : ''}`}
         actions={
-          <Button
-            variant="gold"
-            size="sm"
-            onClick={() => {
-              setBillingDraft({ customerId: customer.id, items: [] });
-              setActivePage('billing');
-            }}
-          >
-            <Plus className="w-3.5 h-3.5" /> New Invoice for Customer
-          </Button>
+          <>
+            {outstanding > 0 && (
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => setSettleTarget({})}
+                title="Clear outstanding balance with an audited receipt"
+              >
+                <BadgeCheck className="w-3.5 h-3.5" /> Clear Outstanding ({formatINR(outstanding)})
+              </Button>
+            )}
+            <Button
+              variant="gold"
+              size="sm"
+              onClick={() => {
+                setBillingDraft({ customerId: customer.id, items: [] });
+                setActivePage('billing');
+              }}
+            >
+              <Plus className="w-3.5 h-3.5" /> New Invoice for Customer
+            </Button>
+          </>
         }
       />
 
@@ -162,9 +217,48 @@ export const CustomerDetailPage: React.FC = () => {
             <p className="text-[11px] text-ink-muted mt-0.5">
               Advance credit: {formatINR(advanceBalance)}
             </p>
+            {outstanding > 0 && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="mt-2.5"
+                onClick={() => setSettleTarget({})}
+              >
+                <BadgeCheck className="w-3.5 h-3.5 text-success" /> Clear Outstanding
+              </Button>
+            )}
           </CardBody>
         </Card>
       </div>
+
+      {/* Customer Purchase vs Payment Activity */}
+      <Card>
+        <CardHeader>
+          <CardTitle>Purchases vs Payments — Last 6 Months</CardTitle>
+          <Badge tone="neutral">Real ledger data</Badge>
+        </CardHeader>
+        <CardBody className="h-[250px]">
+          {monthlyActivity.every((m) => m.purchases === 0 && m.payments === 0) ? (
+            <EmptyState
+              icon={<TrendingUp className="w-5 h-5" />}
+              title="No purchase or payment activity yet"
+              description="Issued invoices and valid receipts for this customer will appear here by month."
+            />
+          ) : (
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={monthlyActivity} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--border-line)" />
+                <XAxis dataKey="month" tick={{ fontSize: 11 }} />
+                <YAxis tick={{ fontSize: 11 }} />
+                <Tooltip formatter={(val: number) => formatINR(val)} />
+                <Legend wrapperStyle={{ fontSize: 11 }} />
+                <Bar dataKey="purchases" name="Purchases" fill="#0c3b4e" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="payments" name="Payments" fill="#a67c2e" radius={[4, 4, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          )}
+        </CardBody>
+      </Card>
 
       {/* Tabs */}
       <div className="flex flex-wrap gap-1 border-b border-line">
@@ -206,6 +300,7 @@ export const CustomerDetailPage: React.FC = () => {
                     <th className="px-4 py-2.5 text-right">Grand Total</th>
                     <th className="px-4 py-2.5 text-right">Balance</th>
                     <th className="px-4 py-2.5">Status</th>
+                    <th className="px-4 py-2.5 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-line">
@@ -220,11 +315,36 @@ export const CustomerDetailPage: React.FC = () => {
                       <td className="px-4 py-2.5 text-ink-secondary">{inv.items.map((i) => i.description).join(', ')}</td>
                       <td className="px-4 py-2.5 text-right tabular-nums">{inv.totalNetWeight.toFixed(3)} g</td>
                       <td className="px-4 py-2.5 text-right font-medium tabular-nums">{formatINR(inv.grandTotal)}</td>
-                      <td className="px-4 py-2.5 text-right font-medium tabular-nums text-danger">{formatINR(inv.balanceDue)}</td>
+                      <td
+                        className={`px-4 py-2.5 text-right font-medium tabular-nums ${
+                          inv.balanceDue > 0 ? 'text-danger' : 'text-ink-muted'
+                        }`}
+                      >
+                        {formatINR(inv.balanceDue)}
+                      </td>
                       <td className="px-4 py-2.5">
-                        <Badge tone={inv.status === 'cancelled' ? 'danger' : inv.paymentStatus === 'paid' ? 'success' : 'warning'}>
+                        <Badge
+                          tone={
+                            inv.status === 'cancelled'
+                              ? 'danger'
+                              : inv.paymentStatus === 'paid' || inv.paymentStatus === 'overpaid'
+                              ? 'success'
+                              : 'warning'
+                          }
+                        >
                           {inv.status === 'cancelled' ? 'Cancelled' : inv.paymentStatus.replace('_', ' ')}
                         </Badge>
+                      </td>
+                      <td className="px-4 py-2.5 text-right">
+                        {inv.status === 'issued' && inv.balanceDue > 0 && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setSettleTarget({ invoiceId: inv.id })}
+                          >
+                            <BadgeCheck className="w-3.5 h-3.5 text-success" /> Settle
+                          </Button>
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -360,6 +480,13 @@ export const CustomerDetailPage: React.FC = () => {
           </CardBody>
         </Card>
       )}
+
+      <SettleOutstandingModal
+        open={Boolean(settleTarget)}
+        onClose={() => setSettleTarget(null)}
+        customerId={customer.id}
+        invoiceId={settleTarget?.invoiceId}
+      />
     </div>
   );
 };

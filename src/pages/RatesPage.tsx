@@ -17,7 +17,7 @@ import {
 } from '@/components/ui/Primitives';
 import { DailyRatesCard } from '@/components/rates/DailyRatesCard';
 import { formatINR } from '@/lib/domain/money';
-import { formatDateIN, parseNonNegative, todayISO } from '@/lib/utils';
+import { formatDateIN, parseNumberInput, todayISO } from '@/lib/utils';
 import type { MetalType } from '@/lib/domain/valuation';
 import type { MetalRate } from '@/types/models';
 
@@ -180,7 +180,7 @@ export const RatesPage: React.FC = () => {
                     max="100"
                     placeholder="e.g., 91.6"
                     value={purityPercent === 0 ? '' : purityPercent}
-                    onChange={(e) => setPurityPercent(parseNonNegative(e.target.value))}
+                    onChange={(e) => setPurityPercent(parseNumberInput(e.target.value))}
                   />
                 </Field>
                 <Field label="Effective Date">
@@ -198,7 +198,7 @@ export const RatesPage: React.FC = () => {
                   min="0"
                   step="0.01"
                   value={ratePerGram || ''}
-                  onChange={(e) => setRatePerGram(parseNonNegative(e.target.value))}
+                  onChange={(e) => setRatePerGram(parseNumberInput(e.target.value))}
                   placeholder="Enter rate manually"
                   className="font-semibold tabular-nums"
                 />

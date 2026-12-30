@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Plus, Search, Download, User, Archive, RotateCcw, Eye } from 'lucide-react';
+import { Plus, Search, Download, User, Archive, RotateCcw, Eye, BadgeCheck } from 'lucide-react';
 import { useCrm } from '@/context/CrmContext';
 import { useToast } from '@/context/ToastContext';
 import {
@@ -17,6 +17,7 @@ import {
 import { INDIAN_STATES, isValidGSTIN, isValidPAN } from '@/lib/domain/gst';
 import { formatINR } from '@/lib/domain/money';
 import { exportToCsv, formatDateIN } from '@/lib/utils';
+import { SettleOutstandingModal } from '@/components/customers/SettleOutstandingModal';
 import type { Customer, CustomerCategory } from '@/types/models';
 
 const CATEGORIES: CustomerCategory[] = ['Regular', 'New', 'Premium', 'Wholesale', 'Business', 'Inactive'];
@@ -30,6 +31,7 @@ export const CustomersPage: React.FC = () => {
   const [showArchived, setShowArchived] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Customer | null>(null);
+  const [settleCustomerId, setSettleCustomerId] = useState<string | null>(null);
 
   const [form, setForm] = useState({
     fullName: '',
@@ -304,6 +306,17 @@ export const CustomersPage: React.FC = () => {
                           <Button variant="ghost" size="sm" onClick={() => openEdit(c)}>
                             Edit
                           </Button>
+                          {st.outstanding > 0 && (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => setSettleCustomerId(c.id)}
+                              title="Clear Outstanding"
+                            >
+                              <BadgeCheck className="w-3.5 h-3.5 text-success" />
+                              Clear
+                            </Button>
+                          )}
                           <Button
                             variant="ghost"
                             size="sm"
@@ -469,6 +482,12 @@ export const CustomersPage: React.FC = () => {
           </div>
         </form>
       </Modal>
+
+      <SettleOutstandingModal
+        open={Boolean(settleCustomerId)}
+        onClose={() => setSettleCustomerId(null)}
+        customerId={settleCustomerId}
+      />
     </div>
   );
 };

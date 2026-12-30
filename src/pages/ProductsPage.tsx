@@ -19,7 +19,7 @@ import { ALL_PURITY_PRESETS, COIN_WEIGHT_PRESETS } from '@/lib/domain/purity';
 import type { MetalType } from '@/lib/domain/valuation';
 import type { Product } from '@/types/models';
 import { formatINR } from '@/lib/domain/money';
-import { parseNonNegative } from '@/lib/utils';
+import { parseNumberInput } from '@/lib/utils';
 
 const PRODUCT_TYPES = ['Normal', 'GOD', 'Casting', 'Antique', 'Stone', 'Stud', 'Coin', 'Custom'];
 
@@ -148,7 +148,11 @@ export const ProductsPage: React.FC = () => {
       return;
     }
     if (editing) {
-      updateProduct(editing.id, form);
+      const res = updateProduct(editing.id, form);
+      if (!res.ok) {
+        toast.error(res.error || 'Failed to update product.');
+        return;
+      }
       toast.success('Product updated.');
     } else {
       const res = addProduct(form);
@@ -353,7 +357,7 @@ export const ProductsPage: React.FC = () => {
                 onChange={(e) =>
                   setForm((f) => ({
                     ...f,
-                    purityPercent: parseNonNegative(e.target.value),
+                    purityPercent: parseNumberInput(e.target.value),
                   }))
                 }
               />
@@ -381,7 +385,7 @@ export const ProductsPage: React.FC = () => {
                 onChange={(e) =>
                   setForm((f) => ({
                     ...f,
-                    defaultGrossWeight: parseNonNegative(e.target.value),
+                    defaultGrossWeight: parseNumberInput(e.target.value),
                   }))
                 }
               />
@@ -408,7 +412,7 @@ export const ProductsPage: React.FC = () => {
                 onChange={(e) =>
                   setForm((f) => ({
                     ...f,
-                    defaultStoneWeight: parseNonNegative(e.target.value),
+                    defaultStoneWeight: parseNumberInput(e.target.value),
                   }))
                 }
               />
@@ -425,7 +429,7 @@ export const ProductsPage: React.FC = () => {
                 onChange={(e) =>
                   setForm((f) => ({
                     ...f,
-                    stockQuantity: parseNonNegative(e.target.value),
+                    stockQuantity: parseNumberInput(e.target.value),
                   }))
                 }
                 disabled={Boolean(editing)}
@@ -444,7 +448,7 @@ export const ProductsPage: React.FC = () => {
                 onChange={(e) =>
                   setForm((f) => ({
                     ...f,
-                    unitCost: parseNonNegative(e.target.value),
+                    unitCost: parseNumberInput(e.target.value),
                   }))
                 }
               />
@@ -527,7 +531,7 @@ export const ProductsPage: React.FC = () => {
                   placeholder="0"
                   value={form.caratWeight === 0 ? '' : form.caratWeight}
                   onChange={(e) =>
-                    setForm((f) => ({ ...f, caratWeight: parseNonNegative(e.target.value) }))
+                    setForm((f) => ({ ...f, caratWeight: parseNumberInput(e.target.value) }))
                   }
                 />
               </Field>

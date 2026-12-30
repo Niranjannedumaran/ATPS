@@ -9,6 +9,10 @@ import {
   Tooltip,
   BarChart,
   Bar,
+  PieChart,
+  Pie,
+  Cell,
+  Legend,
 } from 'recharts';
 import {
   IndianRupee,
@@ -26,6 +30,7 @@ import {
 import { useCrm } from '@/context/CrmContext';
 import { Badge, Button, Card, CardBody, CardHeader, CardTitle, EmptyState, PageHeader } from '@/components/ui/Primitives';
 import { formatINR } from '@/lib/domain/money';
+import { receiptPaymentParts } from '@/lib/domain/payments';
 import { formatDateIN, formatDateTimeIN, todayISO } from '@/lib/utils';
 
 type RangeKey = '7d' | '30d' | 'month' | 'all';
@@ -84,7 +89,7 @@ export const DashboardPage: React.FC = () => {
     const totals = { cash: 0, upi: 0, card: 0, bank_transfer: 0, cheque: 0, other: 0 };
     for (const r of db.receipts) {
       if (r.status !== 'valid') continue;
-      for (const sp of r.splitPayments) {
+      for (const sp of receiptPaymentParts(r)) {
         totals[sp.method] = (totals[sp.method] ?? 0) + sp.amount;
       }
     }
@@ -120,6 +125,63 @@ export const DashboardPage: React.FC = () => {
     }
     return Array.from(map.values()).sort((a, b) => a.date.localeCompare(b.date));
   }, [db.invoices, db.receipts, range]);
+
+  const invoiceStatusData = useMemo(() => {
+    let paid = 0;
+    let partial = 0;
+    let unpaid = 0;
+    let cancelled = 0;
+    for (const inv of db.invoices) {
+      if (inv.status === 'cancelled') {
+        cancelled += 1;
+        continue;
+      }
+      if (inv.paymentStatus === 'paid' || inv.paymentStatus === 'overpaid') paid += 1;
+      else if (inv.paymentStatus === 'partially_paid') partial += 1;
+      else unpaid += 1;
+    }
+    return [
+      { name: 'Paid', value: paid, color: '#1b6b45' },
+      { name: 'Partial', value: partial, color: '#a67c2e' },
+      { name: 'Unpaid', value: unpaid, color: '#b42318' },
+      { name: 'Cancelled', value: cancelled, color: '#78808c' },
+    ].filter((d) => d.value > 0);
+  }, [db.invoices]);
+
+  const metalSalesData = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const inv of db.invoices) {
+      if (inv.status !== 'issued') continue;
+      for (const it of inv.items) {
+        const key = it.metalType || 'other';
+        map.set(key, (map.get(key) ?? 0) + (it.computed?.lineTotal ?? 0));
+      }
+    }
+    return Array.from(map.entries())
+      .map(([metal, amount]) => ({
+        name: metal.charAt(0).toUpperCase() + metal.slice(1),
+        amount,
+      }))
+      .sort((a, b) => b.amount - a.amount);
+  }, [db.invoices]);
+
+  const topOutstanding = useMemo(() => {
+    const map = new Map<string, { name: string; code: string; amount: number }>();
+    for (const inv of db.invoices) {
+      if (inv.status !== 'issued' || inv.balanceDue <= 0) continue;
+      const cur = map.get(inv.customerId) ?? {
+        name: inv.customerSnapshot.fullName,
+        code: inv.customerSnapshot.customerCode,
+        amount: 0,
+      };
+      cur.amount += inv.balanceDue;
+      map.set(inv.customerId, cur);
+    }
+    return Array.from(map.entries())
+      .map(([customerId, value]) => ({ customerId, ...value }))
+      .sort((a, b) => b.amount - a.amount)
+      .slice(0, 5);
+  }, [db.invoices]);
 
   const adminPerf = useMemo(() => {
     return db.admins.map((adm) => {
@@ -316,6 +378,114 @@ export const DashboardPage: React.FC = () => {
         </Card>
       </div>
 
+      {/* Visual Analytics Row: Status, Metal Mix, Outstanding */}
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-5">
+        <Card>
+          <CardHeader>
+            <CardTitle>Invoice Payment Status</CardTitle>
+          </CardHeader>
+          <CardBody className="h-[250px]">
+            {invoiceStatusData.length === 0 ? (
+              <EmptyState
+                icon={<FileText className="w-5 h-5" />}
+                title="No invoices yet"
+                description="Issued and cancelled invoices will be summarised here by payment status."
+              />
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie
+                    data={invoiceStatusData}
+                    dataKey="value"
+                    nameKey="name"
+                    innerRadius={52}
+                    outerRadius={82}
+                    paddingAngle={2}
+                  >
+                    {invoiceStatusData.map((entry) => (
+                      <Cell key={entry.name} fill={entry.color} />
+                    ))}
+                  </Pie>
+                  <Tooltip formatter={(val: number) => `${val} invoice${val === 1 ? '' : 's'}`} />
+                  <Legend wrapperStyle={{ fontSize: 11 }} />
+                </PieChart>
+              </ResponsiveContainer>
+            )}
+          </CardBody>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Sales Mix by Metal</CardTitle>
+          </CardHeader>
+          <CardBody className="h-[250px]">
+            {metalSalesData.length === 0 ? (
+              <EmptyState
+                icon={<IndianRupee className="w-5 h-5" />}
+                title="No metal sales yet"
+                description="Line item values from issued invoices populate this metal-wise breakdown."
+              />
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={metalSalesData} layout="vertical" margin={{ left: 8 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border-line)" />
+                  <XAxis type="number" tick={{ fontSize: 11 }} />
+                  <YAxis type="category" dataKey="name" width={72} tick={{ fontSize: 11 }} />
+                  <Tooltip formatter={(val: number) => formatINR(val)} />
+                  <Bar dataKey="amount" name="Sales" fill="#0c3b4e" radius={[0, 6, 6, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            )}
+          </CardBody>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Top Outstanding Customers</CardTitle>
+            <Button variant="ghost" size="sm" onClick={() => setActivePage('reports')}>
+              Reports
+            </Button>
+          </CardHeader>
+          <CardBody className="space-y-3">
+            {topOutstanding.length === 0 ? (
+              <EmptyState
+                icon={<AlertCircle className="w-5 h-5" />}
+                title="No outstanding balances"
+                description="Every issued invoice is fully settled."
+              />
+            ) : (
+              topOutstanding.map((o) => {
+                const pct = Math.max(6, Math.round((o.amount / topOutstanding[0].amount) * 100));
+                return (
+                  <button
+                    key={o.customerId}
+                    type="button"
+                    onClick={() => openCustomerDetail(o.customerId)}
+                    className="w-full text-left group cursor-pointer"
+                  >
+                    <div className="flex items-center justify-between gap-2 text-xs mb-1">
+                      <span className="font-medium text-ink group-hover:text-gold truncate">
+                        {o.name}{' '}
+                        <span className="text-ink-muted font-normal">({o.code})</span>
+                      </span>
+                      <span className="font-semibold tabular-nums text-danger shrink-0">
+                        {formatINR(o.amount, { decimals: 0 })}
+                      </span>
+                    </div>
+                    <div className="h-1.5 rounded-full bg-subtle overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-danger/70"
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  </button>
+                );
+              })
+            )}
+          </CardBody>
+        </Card>
+      </div>
+
       {/* Admin Performance + Recent Transactions */}
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-5">
         <Card>
@@ -409,6 +579,8 @@ export const DashboardPage: React.FC = () => {
                           <Badge tone="danger">Cancelled</Badge>
                         ) : inv.paymentStatus === 'paid' ? (
                           <Badge tone="success">Paid</Badge>
+                        ) : inv.paymentStatus === 'overpaid' ? (
+                          <Badge tone="success">Overpaid</Badge>
                         ) : inv.paymentStatus === 'partially_paid' ? (
                           <Badge tone="warning">Partial</Badge>
                         ) : (

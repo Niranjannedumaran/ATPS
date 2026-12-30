@@ -31,7 +31,7 @@ import {
 import { INDIAN_STATES, isIntraStateSupply } from '@/lib/domain/gst';
 import { formatINR } from '@/lib/domain/money';
 import { nextCustomerDocumentNumber } from '@/lib/domain/numbering';
-import { createId, formatDateIN, parseNonNegative, todayISO } from '@/lib/utils';
+import { createId, formatDateIN, parseNumberInput, todayISO } from '@/lib/utils';
 import type { EstimateStatus } from '@/types/models';
 
 function createBlankItem(
@@ -128,7 +128,7 @@ export const EstimatesPage: React.FC = () => {
 
   const openNew = () => {
     setEditingId(undefined);
-    setCustomerId(db.customers[0]?.id ?? '');
+    setCustomerId(db.customers.find((c) => !c.archived)?.id ?? '');
     setEstimateDate(todayISO());
     setValidUntil('');
     setPlaceOfSupplyCode(db.settings.stateCode || '33');
@@ -145,6 +145,10 @@ export const EstimatesPage: React.FC = () => {
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
+    if (items.length === 0) {
+      toast.error('Add at least one jewellery item to this estimate.');
+      return;
+    }
     const res = saveEstimate({
       id: editingId,
       customerId,
@@ -339,7 +343,7 @@ export const EstimatesPage: React.FC = () => {
                 type="number"
                 min="0"
                 value={invoiceDiscount || ''}
-                onChange={(e) => setInvoiceDiscount(parseNonNegative(e.target.value))}
+                onChange={(e) => setInvoiceDiscount(parseNumberInput(e.target.value))}
                 placeholder="0"
               />
             </Field>
@@ -349,54 +353,82 @@ export const EstimatesPage: React.FC = () => {
           </div>
 
           <div className="space-y-3">
-            {items.map((it, idx) => (
-              <LineItemEditor
-                key={it.id}
-                item={it}
-                index={idx}
-                totalCount={items.length}
-                isIntraState={isIntra}
-                products={db.products}
-                metalRates={db.metalRates}
-                dailyRates={effectiveRates}
-                onChange={(u) => setItems((prev) => prev.map((x, i) => (i === idx ? u : x)))}
-                onRemove={() => setItems((prev) => prev.filter((_, i) => i !== idx))}
-                onDuplicate={() =>
-                  setItems((prev) => [...prev, { ...it, id: createId(), customerItemRef: undefined }])
-                }
-                onMoveUp={() => {
-                  if (idx === 0) return;
-                  setItems((prev) => {
-                    const copy = [...prev];
-                    [copy[idx - 1], copy[idx]] = [copy[idx], copy[idx - 1]];
-                    return copy;
-                  });
-                }}
-                onMoveDown={() => {
-                  if (idx === items.length - 1) return;
-                  setItems((prev) => {
-                    const copy = [...prev];
-                    [copy[idx], copy[idx + 1]] = [copy[idx + 1], copy[idx]];
-                    return copy;
-                  });
-                }}
-              />
-            ))}
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() =>
-                setItems((prev) => [
-                  ...prev,
-                  createBlankItem(
-                    db.settings.defaultGstRate,
-                    getEffectiveDailyRates(db.settings, todayISO())
-                  ),
-                ])
-              }
-            >
-              <Plus className="w-3.5 h-3.5" /> Add Another Item
-            </Button>
+            {items.length === 0 ? (
+              <div className="rounded-xl border border-line bg-surface">
+                <EmptyState
+                  icon={<FileSpreadsheet className="w-5 h-5" />}
+                  title="No line items in this estimate"
+                  description="Add a jewellery item to build the quotation."
+                  action={
+                    <Button
+                      variant="gold"
+                      size="sm"
+                      onClick={() =>
+                        setItems([
+                          createBlankItem(
+                            db.settings.defaultGstRate,
+                            getEffectiveDailyRates(db.settings, todayISO())
+                          ),
+                        ])
+                      }
+                    >
+                      <Plus className="w-3.5 h-3.5" /> Add First Item
+                    </Button>
+                  }
+                />
+              </div>
+            ) : (
+              <>
+                {items.map((it, idx) => (
+                  <LineItemEditor
+                    key={it.id}
+                    item={it}
+                    index={idx}
+                    totalCount={items.length}
+                    isIntraState={isIntra}
+                    products={db.products}
+                    metalRates={db.metalRates}
+                    dailyRates={effectiveRates}
+                    onChange={(u) => setItems((prev) => prev.map((x, i) => (i === idx ? u : x)))}
+                    onRemove={() => setItems((prev) => prev.filter((_, i) => i !== idx))}
+                    onDuplicate={() =>
+                      setItems((prev) => [...prev, { ...it, id: createId(), customerItemRef: undefined }])
+                    }
+                    onMoveUp={() => {
+                      if (idx === 0) return;
+                      setItems((prev) => {
+                        const copy = [...prev];
+                        [copy[idx - 1], copy[idx]] = [copy[idx], copy[idx - 1]];
+                        return copy;
+                      });
+                    }}
+                    onMoveDown={() => {
+                      if (idx === items.length - 1) return;
+                      setItems((prev) => {
+                        const copy = [...prev];
+                        [copy[idx], copy[idx + 1]] = [copy[idx + 1], copy[idx]];
+                        return copy;
+                      });
+                    }}
+                  />
+                ))}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() =>
+                    setItems((prev) => [
+                      ...prev,
+                      createBlankItem(
+                        db.settings.defaultGstRate,
+                        getEffectiveDailyRates(db.settings, todayISO())
+                      ),
+                    ])
+                  }
+                >
+                  <Plus className="w-3.5 h-3.5" /> Add Another Item
+                </Button>
+              </>
+            )}
           </div>
 
           <Card className="bg-subtle/40">

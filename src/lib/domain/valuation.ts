@@ -347,6 +347,10 @@ export function calculateDocumentValuation(params: {
   const applyRoundOff = params.applyRoundOff ?? true;
   const validationErrors: string[] = [];
 
+  if (params.items.length === 0) {
+    validationErrors.push('Add at least one jewellery item.');
+  }
+
   const itemResults = params.items.map((item, idx) => {
     const res = calculateLineItem(item, isIntraState);
     const label = `Item ${idx + 1} (${item.description?.trim() || 'Unnamed'})`;

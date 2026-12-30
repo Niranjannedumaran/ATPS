@@ -10,7 +10,7 @@ import {
   uniqueOptionValues,
   type SuggestionOption,
 } from '@/lib/domain/suggestions';
-import { parseNonNegative } from '@/lib/utils';
+import { parseNumberInput } from '@/lib/utils';
 import type { MetalRate, Product } from '@/types/models';
 import { Field, Input, Select } from '@/components/ui/Primitives';
 import { SuggestInput } from '@/components/ui/SuggestInput';
@@ -373,7 +373,7 @@ export const LineItemEditor: React.FC<LineItemEditorProps> = ({
               min={0}
               step={1}
               value={item.quantity || ''}
-              onChange={(e) => patch({ quantity: parseNonNegative(e.target.value) })}
+              onChange={(e) => patch({ quantity: parseNumberInput(e.target.value) })}
               placeholder="Nil"
               className="h-8 text-xs w-14 tabular-nums"
               title="Quantity (optional — leave blank for Nil)"
@@ -529,7 +529,7 @@ export const LineItemEditor: React.FC<LineItemEditorProps> = ({
               max="100"
               step="0.1"
               value={item.gstRatePercent || ''}
-              onChange={(e) => patch({ gstRatePercent: parseNonNegative(e.target.value) })}
+              onChange={(e) => patch({ gstRatePercent: parseNumberInput(e.target.value) })}
               placeholder="0"
               className="h-8 text-xs tabular-nums w-16"
             />
@@ -571,7 +571,7 @@ export const LineItemEditor: React.FC<LineItemEditorProps> = ({
                 min="0"
                 step="0.01"
                 value={item.manualCombinedOverride || ''}
-                onChange={(e) => patch({ manualCombinedOverride: parseNonNegative(e.target.value) })}
+                onChange={(e) => patch({ manualCombinedOverride: parseNumberInput(e.target.value) })}
                 placeholder="0"
                 className="h-7 w-28 text-xs tabular-nums"
               />

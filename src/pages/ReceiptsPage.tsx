@@ -16,7 +16,7 @@ import {
 } from '@/components/ui/Primitives';
 import { formatINR } from '@/lib/domain/money';
 import { getEffectiveDailyRates } from '@/lib/domain/dailyRates';
-import { formatDateIN, parseNonNegative, todayISO } from '@/lib/utils';
+import { formatDateIN, parseNumberInput, todayISO } from '@/lib/utils';
 import { nextCustomerDocumentNumber } from '@/lib/domain/numbering';
 import type { PaymentMethod, SplitPaymentPart } from '@/lib/domain/payments';
 
@@ -327,10 +327,13 @@ export const ReceiptsPage: React.FC = () => {
                 onChange={(e) => {
                   setCustomerId(e.target.value);
                   setSelectedInvoiceId('');
+                  setAmountReceived(0);
                 }}
               >
                 <option value="">Select customer...</option>
-                {db.customers.map((c) => (
+                {db.customers
+                  .filter((c) => !c.archived)
+                  .map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.customerCode} — {c.fullName}
                   </option>
@@ -352,6 +355,10 @@ export const ReceiptsPage: React.FC = () => {
                 value={selectedInvoiceId}
                 onChange={(e) => {
                   setSelectedInvoiceId(e.target.value);
+                  if (!e.target.value) {
+                    setAmountReceived(0);
+                    return;
+                  }
                   const inv = customerOpenInvoices.find((i) => i.id === e.target.value);
                   if (inv) setAmountReceived(inv.balanceDue);
                 }}
@@ -371,7 +378,7 @@ export const ReceiptsPage: React.FC = () => {
                 min="0"
                 step="0.01"
                 value={amountReceived || ''}
-                onChange={(e) => setAmountReceived(parseNonNegative(e.target.value))}
+                onChange={(e) => setAmountReceived(parseNumberInput(e.target.value))}
                 placeholder="0"
                 className="font-semibold tabular-nums"
               />
@@ -440,7 +447,7 @@ export const ReceiptsPage: React.FC = () => {
                     onChange={(e) =>
                       setSplitParts((prev) =>
                         prev.map((x, i) =>
-                          i === idx ? { ...x, amount: parseNonNegative(e.target.value) } : x
+                          i === idx ? { ...x, amount: parseNumberInput(e.target.value) } : x
                         )
                       )
                     }

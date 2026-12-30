@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { FileText, Printer, Ban, Search, Plus } from 'lucide-react';
+import { FileText, Printer, Ban, Search, Plus, BadgeCheck } from 'lucide-react';
 import { useCrm } from '@/context/CrmContext';
 import { useToast } from '@/context/ToastContext';
 import {
@@ -16,6 +16,7 @@ import {
 } from '@/components/ui/Primitives';
 import { formatINR } from '@/lib/domain/money';
 import { formatDateIN } from '@/lib/utils';
+import { SettleOutstandingModal } from '@/components/customers/SettleOutstandingModal';
 
 export const InvoicesPage: React.FC = () => {
   const { db, globalSearch, setPrintInvoiceId, setActivePage, cancelInvoice, openCustomerDetail } = useCrm();
@@ -25,6 +26,9 @@ export const InvoicesPage: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [cancelTargetId, setCancelTargetId] = useState<string | null>(null);
   const [cancelReason, setCancelReason] = useState('');
+  const [settleTarget, setSettleTarget] = useState<{ customerId: string; invoiceId: string } | null>(
+    null
+  );
 
   const query = (localSearch || globalSearch).trim().toLowerCase();
   const filtered = useMemo(() => {
@@ -140,12 +144,20 @@ export const InvoicesPage: React.FC = () => {
                     <td className="px-4 py-2.5 text-right tabular-nums">{inv.totalNetWeight.toFixed(3)} g</td>
                     <td className="px-4 py-2.5 text-right font-semibold tabular-nums">{formatINR(inv.grandTotal)}</td>
                     <td className="px-4 py-2.5 text-right tabular-nums text-success">{formatINR(inv.paidAmount)}</td>
-                    <td className="px-4 py-2.5 text-right tabular-nums font-medium text-danger">{formatINR(inv.balanceDue)}</td>
+                    <td
+                      className={`px-4 py-2.5 text-right tabular-nums font-medium ${
+                        inv.balanceDue > 0 ? 'text-danger' : 'text-ink-muted'
+                      }`}
+                    >
+                      {formatINR(inv.balanceDue)}
+                    </td>
                     <td className="px-4 py-2.5">
                       {inv.status === 'cancelled' ? (
                         <Badge tone="danger">Cancelled</Badge>
                       ) : inv.paymentStatus === 'paid' ? (
                         <Badge tone="success">Paid</Badge>
+                      ) : inv.paymentStatus === 'overpaid' ? (
+                        <Badge tone="success">Overpaid</Badge>
                       ) : inv.paymentStatus === 'partially_paid' ? (
                         <Badge tone="warning">Partial</Badge>
                       ) : (
@@ -154,6 +166,18 @@ export const InvoicesPage: React.FC = () => {
                     </td>
                     <td className="px-4 py-2.5 text-right">
                       <div className="inline-flex items-center gap-1">
+                        {inv.status === 'issued' && inv.balanceDue > 0 && (
+                          <Button
+                            variant="gold"
+                            size="sm"
+                            onClick={() =>
+                              setSettleTarget({ customerId: inv.customerId, invoiceId: inv.id })
+                            }
+                            title="Clear Outstanding / Settle Invoice"
+                          >
+                            <BadgeCheck className="w-3.5 h-3.5" /> Settle
+                          </Button>
+                        )}
                         <Button variant="outline" size="sm" onClick={() => setPrintInvoiceId(inv.id)}>
                           <Printer className="w-3.5 h-3.5" /> Print
                         </Button>
@@ -199,6 +223,13 @@ export const InvoicesPage: React.FC = () => {
           </div>
         </form>
       </Modal>
+
+      <SettleOutstandingModal
+        open={Boolean(settleTarget)}
+        onClose={() => setSettleTarget(null)}
+        customerId={settleTarget?.customerId ?? null}
+        invoiceId={settleTarget?.invoiceId}
+      />
     </div>
   );
 };

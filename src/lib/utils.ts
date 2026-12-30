@@ -16,6 +16,16 @@ export function parseNonNegative(raw: string): number {
   return n;
 }
 
+/**
+ * Parse a numeric input while preserving negative / invalid values so that
+ * validation can surface them explicitly instead of silently turning them into 0.
+ * Blank still clears to 0.
+ */
+export function parseNumberInput(raw: string): number {
+  if (raw === null || raw === undefined || raw.trim() === '') return 0;
+  return Number(raw);
+}
+
 export function createId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();

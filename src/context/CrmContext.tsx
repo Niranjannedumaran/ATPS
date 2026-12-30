@@ -54,6 +54,7 @@ import {
 import { getStateNameByCode } from '@/lib/domain/gst';
 import {
   computeInvoiceBalance,
+  computeSettlementAllocations,
   requireResponsibleAdmin,
   validateSplitPayments,
   type PaymentMethod,
@@ -138,7 +139,7 @@ interface CrmContextValue {
   addCustomerNote: (customerId: string, noteType: CustomerNote['noteType'], content: string, followUpDate?: string) => void;
 
   addProduct: (input: Omit<Product, 'id' | 'productCode' | 'defaultNetWeight' | 'stockStatus' | 'createdAt' | 'updatedAt' | 'createdBy'>) => { ok: boolean; product?: Product; error?: string };
-  updateProduct: (id: string, patch: Partial<Product>) => void;
+  updateProduct: (id: string, patch: Partial<Product>) => { ok: boolean; error?: string };
   recordInventoryMovement: (params: {
     productId: string;
     movementType: InventoryMovementType;
@@ -222,6 +223,16 @@ interface CrmContextValue {
     paymentHandlerId?: string;
     relatedEstimateId?: string;
   }) => { ok: boolean; receipt?: Receipt; error?: string };
+  settleOutstanding: (params: {
+    customerId: string;
+    invoiceId?: string;
+    receiptDate: string;
+    paymentMethod: Exclude<PaymentMethod, 'split'>;
+    transactionRef?: string;
+    remarks?: string;
+    responsibleAdminId: string;
+    paymentHandlerId?: string;
+  }) => { ok: boolean; receipt?: Receipt; settledAmount?: number; invoiceCount?: number; error?: string };
   cancelReceipt: (receiptId: string, reason: string) => { ok: boolean; error?: string };
 
   addExpense: (params: {
@@ -1052,12 +1063,48 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   // --- Products & Inventory ---
+  const validateProductNumbers = (
+    input: Pick<
+      Product,
+      | 'quality'
+      | 'purityPercent'
+      | 'defaultGrossWeight'
+      | 'defaultStoneWeight'
+      | 'stockQuantity'
+      | 'unitCost'
+      | 'caratWeight'
+    >
+  ): string | null => {
+    if (!input.quality?.trim()) return 'Quality / purity label is required.';
+    if (!Number.isFinite(input.defaultGrossWeight) || input.defaultGrossWeight < 0) {
+      return 'Default gross weight must be a valid non-negative number.';
+    }
+    if (!Number.isFinite(input.defaultStoneWeight) || input.defaultStoneWeight < 0) {
+      return 'Default stone weight must be a valid non-negative number.';
+    }
+    if (input.defaultStoneWeight > input.defaultGrossWeight) {
+      return 'Stone weight cannot exceed gross weight.';
+    }
+    if (!Number.isFinite(input.purityPercent) || input.purityPercent < 0 || input.purityPercent > 100) {
+      return 'Purity % must be between 0 and 100.';
+    }
+    if (!Number.isFinite(input.stockQuantity) || input.stockQuantity < 0) {
+      return 'Stock quantity must be a valid non-negative number.';
+    }
+    if (!Number.isFinite(input.unitCost ?? 0) || (input.unitCost ?? 0) < 0) {
+      return 'Unit cost must be a valid non-negative amount.';
+    }
+    if (!Number.isFinite(input.caratWeight ?? 0) || (input.caratWeight ?? 0) < 0) {
+      return 'Carat weight must be a valid non-negative number.';
+    }
+    return null;
+  };
+
   const addProduct: CrmContextValue['addProduct'] = useCallback(
     (input) => {
       if (!input.name.trim()) return { ok: false, error: 'Product name is required.' };
-      if (input.defaultStoneWeight > input.defaultGrossWeight) {
-        return { ok: false, error: 'Stone weight cannot exceed gross weight.' };
-      }
+      const productErr = validateProductNumbers(input);
+      if (productErr) return { ok: false, error: productErr };
       let created: Product | undefined;
       commit((prev) => {
         const nextSeq = prev.sequences.productSeq + 1;
@@ -1111,27 +1158,34 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [commit, activeAdmin]
   );
 
-  const updateProduct = useCallback(
+  const updateProduct: CrmContextValue['updateProduct'] = useCallback(
     (id: string, patch: Partial<Product>) => {
+      const existing = dbRef.current.products.find((p) => p.id === id);
+      if (!existing) return { ok: false, error: 'Product not found.' };
+      const merged = { ...existing, ...patch };
+      if (!merged.name.trim()) return { ok: false, error: 'Product name is required.' };
+      const productErr = validateProductNumbers(merged);
+      if (productErr) return { ok: false, error: productErr };
       commit((prev) => ({
         ...prev,
         products: prev.products.map((p) => {
           if (p.id !== id) return p;
-          const merged = { ...p, ...patch, updatedAt: nowISO() };
-          merged.defaultNetWeight = roundGrams(
-            Math.max(0, (merged.defaultGrossWeight || 0) - (merged.defaultStoneWeight || 0))
+          const next = { ...p, ...patch, updatedAt: nowISO() };
+          next.defaultNetWeight = roundGrams(
+            Math.max(0, (next.defaultGrossWeight || 0) - (next.defaultStoneWeight || 0))
           );
-          merged.stockStatus = stockStatusFromQty(merged.stockQuantity);
-          return merged;
+          next.stockStatus = stockStatusFromQty(next.stockQuantity);
+          return next;
         }),
         auditLogs: pushAudit(prev, {
           entityType: 'product',
           entityId: id,
-          entityLabel: patch.name || id,
+          entityLabel: patch.name || existing.name,
           action: 'update',
           summary: 'Updated product catalogue entry.',
         }),
       }));
+      return { ok: true };
     },
     [commit, activeAdmin]
   );
@@ -2098,6 +2152,61 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [commit, activeAdmin]
   );
 
+  // --- Clear Outstanding: full settlement via an audited receipt allocated across open invoices ---
+  const settleOutstanding: CrmContextValue['settleOutstanding'] = useCallback(
+    (params) => {
+      const adminCheck = requireResponsibleAdmin(params.responsibleAdminId);
+      if (!adminCheck.valid) return { ok: false, error: adminCheck.error! };
+
+      const customer = dbRef.current.customers.find((c) => c.id === params.customerId);
+      if (!customer) return { ok: false, error: 'Customer not found.' };
+
+      const settlement = computeSettlementAllocations(
+        dbRef.current.invoices,
+        customer.id,
+        params.invoiceId
+      );
+      if ('error' in settlement) {
+        return { ok: false, error: settlement.error };
+      }
+
+      const invoiceLabel =
+        settlement.invoiceCount === 1
+          ? `invoice ${settlement.allocations[0].invoiceNumber}`
+          : `${settlement.invoiceCount} open invoices`;
+      const res = createReceipt({
+        receiptDate: params.receiptDate,
+        customerId: customer.id,
+        allocations: settlement.allocations.map((a) => ({
+          invoiceId: a.invoiceId,
+          invoiceNumber: a.invoiceNumber,
+          allocatedAmount: a.allocatedAmount,
+        })),
+        amountReceived: settlement.totalAmount,
+        paymentMethod: params.paymentMethod,
+        splitPayments: [
+          {
+            method: params.paymentMethod,
+            amount: settlement.totalAmount,
+            reference: params.transactionRef?.trim() || undefined,
+          },
+        ],
+        transactionRef: params.transactionRef?.trim() || undefined,
+        remarks: params.remarks?.trim() || `Outstanding cleared against ${invoiceLabel}.`,
+        responsibleAdminId: params.responsibleAdminId,
+        paymentHandlerId: params.paymentHandlerId,
+      });
+      if (!res.ok) return { ok: false, error: res.error };
+      return {
+        ok: true,
+        receipt: res.receipt,
+        settledAmount: settlement.totalAmount,
+        invoiceCount: settlement.invoiceCount,
+      };
+    },
+    [createReceipt]
+  );
+
   const cancelReceipt: CrmContextValue['cancelReceipt'] = useCallback(
     (receiptId, reason) => {
       if (!hasPermission('cancel')) {
@@ -2169,7 +2278,9 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const addExpense: CrmContextValue['addExpense'] = useCallback(
     (params) => {
       if (!params.description.trim()) return { ok: false, error: 'Expense description is required.' };
-      if (params.amount <= 0) return { ok: false, error: 'Amount must be greater than zero.' };
+      if (!Number.isFinite(params.amount) || params.amount <= 0) {
+        return { ok: false, error: 'Amount must be a valid number greater than zero.' };
+      }
       let created: Expense | undefined;
       commit((prev) => {
         const ts = nowISO();
@@ -2415,6 +2526,7 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     createInvoice,
     cancelInvoice,
     createReceipt,
+    settleOutstanding,
     cancelReceipt,
     addExpense,
     restoreBackup,

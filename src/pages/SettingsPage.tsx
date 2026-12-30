@@ -21,7 +21,7 @@ import {
   validateBackupJson,
   type BackupValidationResult,
 } from '@/lib/domain/backup';
-import { downloadFile, parseNonNegative } from '@/lib/utils';
+import { downloadFile, parseNumberInput } from '@/lib/utils';
 import { DailyRatesCard } from '@/components/rates/DailyRatesCard';
 
 export const SettingsPage: React.FC = () => {
@@ -254,7 +254,7 @@ export const SettingsPage: React.FC = () => {
                   placeholder="0"
                   value={form.defaultGstRate === 0 ? '' : form.defaultGstRate}
                   onChange={(e) =>
-                    setForm((f) => ({ ...f, defaultGstRate: parseNonNegative(e.target.value) }))
+                    setForm((f) => ({ ...f, defaultGstRate: parseNumberInput(e.target.value) }))
                   }
                 />
               </Field>
@@ -269,7 +269,7 @@ export const SettingsPage: React.FC = () => {
                   onChange={(e) =>
                     setForm((f) => ({
                       ...f,
-                      panThresholdRupees: parseNonNegative(e.target.value),
+                      panThresholdRupees: parseNumberInput(e.target.value),
                     }))
                   }
                 />
@@ -307,7 +307,7 @@ export const SettingsPage: React.FC = () => {
                   placeholder="2"
                   value={form.customerPadding || ''}
                   onChange={(e) =>
-                    setForm((f) => ({ ...f, customerPadding: parseNonNegative(e.target.value) }))
+                    setForm((f) => ({ ...f, customerPadding: parseNumberInput(e.target.value) }))
                   }
                 />
               </Field>
@@ -327,7 +327,7 @@ export const SettingsPage: React.FC = () => {
                   onChange={(e) =>
                     setForm((f) => ({
                       ...f,
-                      customerItemPadding: parseNonNegative(e.target.value),
+                      customerItemPadding: parseNumberInput(e.target.value),
                     }))
                   }
                 />
@@ -421,7 +421,7 @@ export const SettingsPage: React.FC = () => {
                     placeholder="365"
                     value={form.qrExpiryDays || ''}
                     onChange={(e) =>
-                      setForm((f) => ({ ...f, qrExpiryDays: parseNonNegative(e.target.value) }))
+                      setForm((f) => ({ ...f, qrExpiryDays: parseNumberInput(e.target.value) }))
                     }
                   />
                 </Field>

@@ -87,3 +87,15 @@
 ## 8. Inventory Ledger Rule
 - Stock changes are always recorded as immutable `inventory_movements` entries (`stock_in`, `sale`, `return`, `exchange`, `adjustment`).
 - Editing an invoice does **not** double-deduct stock. Only newly added/removed quantities produce adjustment deltas.
+
+## 9. Clear / Settle Outstanding Rule
+- Customers, invoices, invoice history, and the Outstanding report each provide a **Clear / Settle** action that records a full-payment, audited receipt.
+- Settlement covers either a single selected invoice or every open issued invoice for the customer; allocations are computed in paise and equal the exact total balance so no dues or rounding differences remain.
+- A Responsible Admin (Admin 01-04) must be manually selected before the settlement receipt can be saved. The generated receipt is linked to the customer and invoices, updates invoice balances atomically, and appears in the customer timeline and audit log.
+- Paid, cancelled, other-customer, or non-existent invoices cannot be settled.
+
+## 10. Visual Analytics & Input Rules
+- Dashboards, reports, customer profiles, and inventory use live data charts: invoice payment status, metal-wise sales mix, top outstanding customers, daily sales vs collections, purity/metal sales, HSN tax mix, admin collections vs sales, collections by payment method, customer purchases vs payments, and stock by category. Empty data states are shown explicitly.
+- Numeric inputs clear to blank/zero without forcing a minimum. Invalid or negative values are preserved in editing so validation surfaces a visible error instead of silently coercing them to zero (blank always clears to 0).
+- Billing and estimate builders allow removing any line item, including the last one, and show an explicit empty state with an Add Item action; documents with zero line items cannot be saved.
+- New billing drafts from a customer reset the customer, date, place of supply, consignee, exchange, payment and quick-customer inputs so no stale values carry across sessions.

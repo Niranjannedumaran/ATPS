@@ -108,6 +108,95 @@ export function computeInvoiceBalance(params: {
   };
 }
 
+export interface ReceiptPaymentPartsSource {
+  amountReceived: number;
+  paymentMethod: PaymentMethod;
+  splitPayments?: SplitPaymentPart[];
+  transactionRef?: string;
+}
+
+/**
+ * Normalize receipt payment components for reports/charts.
+ * Legacy or partially populated receipts fall back to their single payment method.
+ */
+export function receiptPaymentParts(receipt: ReceiptPaymentPartsSource): SplitPaymentPart[] {
+  if (receipt.splitPayments && receipt.splitPayments.length > 0) {
+    return receipt.splitPayments;
+  }
+  const method: Exclude<PaymentMethod, 'split'> =
+    receipt.paymentMethod === 'split' ? 'other' : receipt.paymentMethod;
+  return [
+    {
+      method,
+      amount: receipt.amountReceived,
+      reference: receipt.transactionRef,
+    },
+  ];
+}
+
+export interface SettlementInvoiceLike {
+  id: string;
+  invoiceNumber: string;
+  customerId: string;
+  status: 'issued' | 'cancelled';
+  balanceDue: number;
+}
+
+export interface SettlementAllocation {
+  invoiceId: string;
+  invoiceNumber: string;
+  allocatedAmount: number;
+}
+
+/**
+ * Build full-payment allocations for clearing a customer's outstanding balance
+ * (all open issued invoices, or one specific invoice).
+ */
+export function computeSettlementAllocations(
+  invoices: SettlementInvoiceLike[],
+  customerId: string,
+  invoiceId?: string
+):
+  | { allocations: SettlementAllocation[]; totalAmount: number; invoiceCount: number }
+  | { error: string } {
+  const openInvoices = invoices.filter(
+    (inv) =>
+      inv.customerId === customerId &&
+      inv.status === 'issued' &&
+      toPaise(inv.balanceDue) > 0
+  );
+
+  let targets = openInvoices;
+  if (invoiceId) {
+    const target = openInvoices.find((inv) => inv.id === invoiceId);
+    if (!target) {
+      const anyInvoice = invoices.find((inv) => inv.id === invoiceId);
+      return {
+        error: anyInvoice
+          ? `Invoice ${anyInvoice.invoiceNumber} has no outstanding balance.`
+          : 'Invoice not found.',
+      };
+    }
+    targets = [target];
+  }
+
+  if (targets.length === 0) {
+    return { error: 'No outstanding balance to clear.' };
+  }
+
+  const allocations: SettlementAllocation[] = targets.map((inv) => ({
+    invoiceId: inv.id,
+    invoiceNumber: inv.invoiceNumber,
+    allocatedAmount: fromPaise(toPaise(inv.balanceDue)),
+  }));
+  const totalPaise = addPaise(...allocations.map((a) => toPaise(a.allocatedAmount)));
+  return {
+    allocations,
+    totalAmount: fromPaise(totalPaise),
+    invoiceCount: allocations.length,
+  };
+}
+
 export function requireResponsibleAdmin(adminId: string | undefined | null): {
   valid: boolean;
   error: string | null;

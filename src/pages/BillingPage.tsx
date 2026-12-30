@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Plus, UserPlus, AlertTriangle, CheckCircle2, RefreshCw } from 'lucide-react';
+import { Plus, UserPlus, AlertTriangle, CheckCircle2, RefreshCw, PackageOpen } from 'lucide-react';
 import { useCrm } from '@/context/CrmContext';
 import { useToast } from '@/context/ToastContext';
 import {
@@ -9,6 +9,7 @@ import {
   CardBody,
   CardHeader,
   CardTitle,
+  EmptyState,
   Field,
   Input,
   Modal,
@@ -33,7 +34,7 @@ import {
 import { checkPanThreshold, INDIAN_STATES, isIntraStateSupply } from '@/lib/domain/gst';
 import { formatINR } from '@/lib/domain/money';
 import { amountToIndianWords } from '@/lib/domain/numberToWords';
-import { createId, parseNonNegative, todayISO } from '@/lib/utils';
+import { createId, parseNumberInput, todayISO } from '@/lib/utils';
 import { nextCustomerDocumentNumber } from '@/lib/domain/numbering';
 import type { PaymentMethod } from '@/lib/domain/payments';
 
@@ -63,6 +64,29 @@ function newBlankItem(
     taxInclusive: false,
   };
 }
+
+function blankExchange(treatment: OldGoldExchangeInput['taxTreatment']): OldGoldExchangeInput {
+  return {
+    enabled: false,
+    description: 'Old Gold Exchange',
+    grossWeight: 0,
+    purity: '',
+    touchPercent: 90,
+    ratePerGram: 0,
+    deductionAmount: 0,
+    deductionReason: '',
+    taxTreatment: treatment,
+  };
+}
+
+const blankConsignee = (state: string) => ({
+  recipientName: '',
+  phone: '',
+  address: '',
+  city: '',
+  state,
+  pincode: '',
+});
 
 export const BillingPage: React.FC = () => {
   const {
@@ -102,27 +126,14 @@ export const BillingPage: React.FC = () => {
   // Automatically fill logged-in admin as seller & managing admin
   const [salespersonName, setSalespersonName] = useState(() => activeAdmin?.displayName || '');
   const [sameAsBilling, setSameAsBilling] = useState(true);
-  const [consignee, setConsignee] = useState({
-    recipientName: '',
-    phone: '',
-    address: '',
-    city: '',
-    state: db.settings.state || 'Tamil Nadu',
-    pincode: '',
-  });
+  const [consignee, setConsignee] = useState(() =>
+    blankConsignee(db.settings.state || 'Tamil Nadu')
+  );
 
   // Optional Old Gold Exchange
-  const [exchange, setExchange] = useState<OldGoldExchangeInput>({
-    enabled: false,
-    description: 'Old Gold Exchange',
-    grossWeight: 0,
-    purity: '',
-    touchPercent: 90,
-    ratePerGram: 0,
-    deductionAmount: 0,
-    deductionReason: '',
-    taxTreatment: db.settings.defaultExchangeTreatment,
-  });
+  const [exchange, setExchange] = useState<OldGoldExchangeInput>(() =>
+    blankExchange(db.settings.defaultExchangeTreatment)
+  );
 
   // Optional Immediate Receipt Collection (with MANDATORY manual Admin 01-04 selector!)
   const [collectNow, setCollectNow] = useState(false);
@@ -140,18 +151,29 @@ export const BillingPage: React.FC = () => {
 
   useEffect(() => {
     if (!billingDraft) return;
-    if (billingDraft.customerId) {
-      setCustomerId(billingDraft.customerId);
-      setOrderRefManual(null);
-    }
-    if (billingDraft.items.length > 0) setItems(billingDraft.items);
-    if (billingDraft.invoiceDiscount) setInvoiceDiscount(billingDraft.invoiceDiscount);
-    if (billingDraft.exchange) setExchange(billingDraft.exchange);
-    if (billingDraft.notes) setNotes(billingDraft.notes);
+    const rates = getEffectiveDailyRates(db.settings, todayISO());
+    setCustomerId(billingDraft.customerId ?? '');
+    setOrderRefManual(null);
+    setItems(
+      billingDraft.items && billingDraft.items.length > 0
+        ? billingDraft.items
+        : [newBlankItem(db.settings.defaultGstRate, rates)]
+    );
+    setInvoiceDiscount(billingDraft.invoiceDiscount ?? 0);
+    setExchange(billingDraft.exchange ?? blankExchange(db.settings.defaultExchangeTreatment));
+    setNotes(billingDraft.notes ?? '');
     setSourceEstimateId(billingDraft.sourceEstimateId);
     setSourceEstimateNumber(billingDraft.sourceEstimateNumber);
+    setSameAsBilling(true);
+    setConsignee(blankConsignee(db.settings.state || 'Tamil Nadu'));
+    setCollectNow(false);
+    setPaidNow(0);
+    setPayMethod('cash');
+    setPayRef('');
+    setSalespersonName(activeAdmin?.displayName || '');
+    setResponsibleAdminId(activeAdmin?.id || '');
     setBillingDraft(null);
-  }, [billingDraft, setBillingDraft]);
+  }, [billingDraft, setBillingDraft, db.settings, activeAdmin]);
 
   const selectedCustomer = db.customers.find((c) => c.id === customerId);
   const isIntra = isIntraStateSupply(db.settings.stateCode, placeOfSupplyCode);
@@ -200,28 +222,37 @@ export const BillingPage: React.FC = () => {
     toast.success(`Registered & selected ${res.customer.fullName}.`);
   };
 
+  const addBlankItem = () => {
+    const latestRates = getEffectiveDailyRates(db.settings, todayISO());
+    setItems((prev) => [
+      ...prev,
+      newBlankItem(db.settings.defaultGstRate, latestRates),
+    ]);
+  };
+
   const resetForm = () => {
     const latestRates = getEffectiveDailyRates(db.settings, todayISO());
+    setCustomerId('');
+    setInvoiceDate(todayISO());
+    setPlaceOfSupplyCode(db.settings.stateCode || '33');
     setItems([newBlankItem(db.settings.defaultGstRate, latestRates)]);
     setInvoiceDiscount(0);
     setNotes('');
     setSourceEstimateId(undefined);
     setSourceEstimateNumber(undefined);
     setOrderRefManual(null);
-    setExchange({
-      enabled: false,
-      description: 'Old Gold Exchange',
-      grossWeight: 0,
-      touchPercent: 90,
-      ratePerGram: 0,
-      deductionAmount: 0,
-      taxTreatment: db.settings.defaultExchangeTreatment,
-    });
+    setSameAsBilling(true);
+    setConsignee(blankConsignee(db.settings.state || 'Tamil Nadu'));
+    setExchange(blankExchange(db.settings.defaultExchangeTreatment));
     setCollectNow(false);
     setPaidNow(0);
+    setPayMethod('cash');
     setPayRef('');
     setSalespersonName(activeAdmin?.displayName || '');
     setResponsibleAdminId(activeAdmin?.id || '');
+    setQcName('');
+    setQcPhone('');
+    setQcPan('');
   };
 
   const handleIssueInvoice = () => {
@@ -231,6 +262,10 @@ export const BillingPage: React.FC = () => {
     }
     if (valuation.validationErrors.length > 0) {
       toast.error(valuation.validationErrors[0]);
+      return;
+    }
+    if (collectNow && (!Number.isFinite(paidNow) || paidNow < 0)) {
+      toast.error('Initial payment amount must be a valid non-negative number.');
       return;
     }
     if (collectNow && paidNow > 0 && !responsibleAdminId) {
@@ -453,57 +488,58 @@ export const BillingPage: React.FC = () => {
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-semibold text-ink">Jewellery Line Items ({items.length})</h3>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() =>
-                  setItems((prev) => [
-                    ...prev,
-                    newBlankItem(
-                      db.settings.defaultGstRate,
-                      getEffectiveDailyRates(db.settings, todayISO())
-                    ),
-                  ])
-                }
-              >
+              <Button variant="outline" size="sm" onClick={addBlankItem}>
                 <Plus className="w-3.5 h-3.5" /> Add Item
               </Button>
             </div>
-            {items.map((it, idx) => (
-              <LineItemEditor
-                key={it.id}
-                item={it}
-                index={idx}
-                totalCount={items.length}
-                isIntraState={isIntra}
-                products={db.products}
-                metalRates={db.metalRates}
-                dailyRates={effectiveRates}
-                onChange={(u) => setItems((prev) => prev.map((x, i) => (i === idx ? u : x)))}
-                onRemove={() =>
-                  setItems((prev) => (prev.length > 1 ? prev.filter((_, i) => i !== idx) : prev))
-                }
-                onDuplicate={() =>
-                  setItems((prev) => [...prev, { ...it, id: createId(), customerItemRef: undefined }])
-                }
-                onMoveUp={() => {
-                  if (idx === 0) return;
-                  setItems((prev) => {
-                    const copy = [...prev];
-                    [copy[idx - 1], copy[idx]] = [copy[idx], copy[idx - 1]];
-                    return copy;
-                  });
-                }}
-                onMoveDown={() => {
-                  if (idx === items.length - 1) return;
-                  setItems((prev) => {
-                    const copy = [...prev];
-                    [copy[idx], copy[idx + 1]] = [copy[idx + 1], copy[idx]];
-                    return copy;
-                  });
-                }}
-              />
-            ))}
+            {items.length === 0 ? (
+              <Card>
+                <EmptyState
+                  icon={<PackageOpen className="w-5 h-5" />}
+                  title="No jewellery line items"
+                  description="This invoice is empty. Add a line item to continue billing, or reset the form to start over."
+                  action={
+                    <Button variant="gold" size="sm" onClick={addBlankItem}>
+                      <Plus className="w-3.5 h-3.5" /> Add First Item
+                    </Button>
+                  }
+                />
+              </Card>
+            ) : (
+              items.map((it, idx) => (
+                <LineItemEditor
+                  key={it.id}
+                  item={it}
+                  index={idx}
+                  totalCount={items.length}
+                  isIntraState={isIntra}
+                  products={db.products}
+                  metalRates={db.metalRates}
+                  dailyRates={effectiveRates}
+                  onChange={(u) => setItems((prev) => prev.map((x, i) => (i === idx ? u : x)))}
+                  onRemove={() => setItems((prev) => prev.filter((_, i) => i !== idx))}
+                  onDuplicate={() =>
+                    setItems((prev) => [...prev, { ...it, id: createId(), customerItemRef: undefined }])
+                  }
+                  onMoveUp={() => {
+                    if (idx === 0) return;
+                    setItems((prev) => {
+                      const copy = [...prev];
+                      [copy[idx - 1], copy[idx]] = [copy[idx], copy[idx - 1]];
+                      return copy;
+                    });
+                  }}
+                  onMoveDown={() => {
+                    if (idx === items.length - 1) return;
+                    setItems((prev) => {
+                      const copy = [...prev];
+                      [copy[idx], copy[idx + 1]] = [copy[idx + 1], copy[idx]];
+                      return copy;
+                    });
+                  }}
+                />
+              ))
+            )}
           </div>
 
           {/* Old Gold Exchange */}
@@ -532,7 +568,7 @@ export const BillingPage: React.FC = () => {
                     min="0"
                     value={exchange.grossWeight || ''}
                     onChange={(e) =>
-                      setExchange((ex) => ({ ...ex, grossWeight: parseNonNegative(e.target.value) }))
+                      setExchange((ex) => ({ ...ex, grossWeight: parseNumberInput(e.target.value) }))
                     }
                   />
                 </Field>
@@ -544,7 +580,7 @@ export const BillingPage: React.FC = () => {
                     max="100"
                     value={exchange.touchPercent || ''}
                     onChange={(e) =>
-                      setExchange((ex) => ({ ...ex, touchPercent: parseNonNegative(e.target.value) }))
+                      setExchange((ex) => ({ ...ex, touchPercent: parseNumberInput(e.target.value) }))
                     }
                     placeholder="0"
                   />
@@ -555,7 +591,7 @@ export const BillingPage: React.FC = () => {
                     min="0"
                     value={exchange.ratePerGram || ''}
                     onChange={(e) =>
-                      setExchange((ex) => ({ ...ex, ratePerGram: parseNonNegative(e.target.value) }))
+                      setExchange((ex) => ({ ...ex, ratePerGram: parseNumberInput(e.target.value) }))
                     }
                   />
                 </Field>
@@ -565,7 +601,7 @@ export const BillingPage: React.FC = () => {
                     min="0"
                     value={exchange.deductionAmount || ''}
                     onChange={(e) =>
-                      setExchange((ex) => ({ ...ex, deductionAmount: parseNonNegative(e.target.value) }))
+                      setExchange((ex) => ({ ...ex, deductionAmount: parseNumberInput(e.target.value) }))
                     }
                   />
                 </Field>
@@ -591,7 +627,7 @@ export const BillingPage: React.FC = () => {
                   type="number"
                   min="0"
                   value={invoiceDiscount || ''}
-                  onChange={(e) => setInvoiceDiscount(parseNonNegative(e.target.value))}
+                  onChange={(e) => setInvoiceDiscount(parseNumberInput(e.target.value))}
                   placeholder="0"
                 />
               </Field>
@@ -757,7 +793,7 @@ export const BillingPage: React.FC = () => {
                       min="0"
                       step="0.01"
                       value={paidNow || ''}
-                      onChange={(e) => setPaidNow(parseNonNegative(e.target.value))}
+                      onChange={(e) => setPaidNow(parseNumberInput(e.target.value))}
                       placeholder="0"
                       className="tabular-nums font-semibold"
                     />

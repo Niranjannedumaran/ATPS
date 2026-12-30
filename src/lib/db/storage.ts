@@ -1,6 +1,10 @@
 import type { DatabaseState } from '@/types/models';
 import { todayISO } from '@/lib/utils';
-import { createInitialEmptyDatabase, DEFAULT_PAYMENT_HANDLERS } from './defaults';
+import {
+  createInitialEmptyDatabase,
+  DEFAULT_ADMIN_PASSWORD_HASHES,
+  DEFAULT_PAYMENT_HANDLERS,
+} from './defaults';
 
 const DB_NAME = 'apts_jewellers_crm_db';
 const DB_VERSION = 1;
@@ -40,19 +44,22 @@ export function normalizeDatabaseState(result: DatabaseState): DatabaseState {
     'Admin 03': { displayName: 'Wife', username: 'wife' },
     'Admin 04': { displayName: 'Jeeva', username: 'jeeva' },
   };
-  const defaultPwMap: Record<string, string> = {
-    father: 'father@123',
-    rishi: 'rishi@123',
-    wife: 'wife@123',
-    jeeva: 'jeeva@123',
-  };
   const migratedAdmins = result.admins.map((a) => {
     const match = nameMap[a.displayName];
     const base = match ? { ...a, displayName: match.displayName, username: match.username } : a;
+    const username = (base.username || '').toLowerCase();
+    const defaultHash = DEFAULT_ADMIN_PASSWORD_HASHES[username];
+    const storedPassword = base.password;
+    // Upgrade legacy plaintext first-run passwords to their salted hash on load.
+    const isLegacyPlainDefault =
+      Boolean(defaultHash) && storedPassword === `${username}@123`;
     return {
       ...base,
-      password:
-        base.password || defaultPwMap[base.username.toLowerCase()] || `${base.username.toLowerCase()}@123`,
+      // Only the four known first-run accounts get their hashed initial password
+      // backfilled; unknown accounts without a password stay locked until reset.
+      password: isLegacyPlainDefault
+        ? defaultHash
+        : storedPassword || defaultHash || '',
     };
   });
   const rawGold =

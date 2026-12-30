@@ -29,7 +29,7 @@ import {
 } from 'lucide-react';
 import { useCrm } from '@/context/CrmContext';
 import { useToast } from '@/context/ToastContext';
-import type { NavPage } from '@/types/models';
+import type { AdminProfile, NavPage } from '@/types/models';
 import { cn } from '@/lib/utils';
 import { GlobalSearchOverlay } from '@/components/search/GlobalSearchModal';
 import { Button, Field, Input, Modal } from '@/components/ui/Primitives';
@@ -80,7 +80,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const {
     db,
     activeAdmin,
-    setActiveAdminId,
+    switchAdmin,
     logout,
     changeOwnPassword,
     activePage,
@@ -103,6 +103,23 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const [newPw, setNewPw] = useState('');
   const [confirmPw, setConfirmPw] = useState('');
   const [pwError, setPwError] = useState('');
+  const [switchTarget, setSwitchTarget] = useState<AdminProfile | null>(null);
+  const [switchPw, setSwitchPw] = useState('');
+  const [switchError, setSwitchError] = useState('');
+
+  const handleSwitchAdmin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!switchTarget) return;
+    const res = await switchAdmin(switchTarget.id, switchPw);
+    if (!res.ok) {
+      setSwitchError(res.error || 'Could not switch administrator.');
+      return;
+    }
+    toast.success(`Now operating as ${switchTarget.displayName}.`);
+    setSwitchTarget(null);
+    setSwitchPw('');
+    setSwitchError('');
+  };
 
   const handleChangeOwnPassword = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -471,8 +488,11 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                         key={adm.id}
                         type="button"
                         onClick={() => {
-                          setActiveAdminId(adm.id);
                           setAdminMenuOpen(false);
+                          if (adm.id === activeAdmin.id) return;
+                          setSwitchPw('');
+                          setSwitchError('');
+                          setSwitchTarget(adm);
                         }}
                         className={cn(
                           'w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-subtle cursor-pointer',
@@ -527,6 +547,44 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           {children}
         </main>
       </div>
+
+      <Modal
+        open={Boolean(switchTarget)}
+        onClose={() => {
+          setSwitchTarget(null);
+          setSwitchPw('');
+          setSwitchError('');
+        }}
+        title={`Switch Operator — ${switchTarget?.displayName ?? ''}`}
+        subtitle="Enter that administrator's password to continue. All actions will be attributed to them."
+        maxWidth="max-w-sm"
+      >
+        <form onSubmit={handleSwitchAdmin} className="space-y-3">
+          <Field label={`Password for @${switchTarget?.username ?? ''}`} required>
+            <Input
+              required
+              autoFocus
+              type="password"
+              value={switchPw}
+              onChange={(e) => setSwitchPw(e.target.value)}
+            />
+          </Field>
+          {switchError && <p className="text-xs text-danger">{switchError}</p>}
+          <div className="flex justify-end gap-2 pt-2">
+            <Button
+              variant="outline"
+              onClick={() => {
+                setSwitchTarget(null);
+                setSwitchPw('');
+                setSwitchError('');
+              }}
+            >
+              Cancel
+            </Button>
+            <Button variant="gold" type="submit">Switch Operator</Button>
+          </div>
+        </form>
+      </Modal>
 
       <Modal
         open={pwModalOpen}

@@ -59,6 +59,18 @@ export const DEFAULT_PAYMENT_HANDLERS = [
   { id: 'handler-wife', name: 'Wife', isActive: true },
 ];
 
+/**
+ * Salted SHA-256 hashes (salt: "apts-jewellers-v1") of the first-run passwords
+ * for the four configured administrators. Plaintext passwords are never stored
+ * in state; users can change these from "Change My Password" after first login.
+ */
+export const DEFAULT_ADMIN_PASSWORD_HASHES: Record<string, string> = {
+  father: 'sha256:328aece86dcabf2c1539e470da54fde2f7a22af42b1fc6021bfc7dc3a70f12d6',
+  rishi: 'sha256:dfdd164b270f6c6b4411cd7dc2a88af6c74552b5bfa4b1b4ec8ab3ae7dcf5115',
+  wife: 'sha256:6ad42b2edaade4a7c4c15224bd9d557f16622f338b57664b3d5e475b976bfc9d',
+  jeeva: 'sha256:ff686504b5c2ab79f90cc5c23e28fb512325c2665eb6dc872469c494c2f1c9b4',
+};
+
 export const DEFAULT_EXPENSE_CATEGORIES = [
   'Rent',
   'Salary',
@@ -128,7 +140,7 @@ export function createDefaultAdmins(): AdminProfile[] {
       code: 'Admin 01',
       displayName: 'Father',
       username: 'father',
-      password: 'father@123',
+      password: DEFAULT_ADMIN_PASSWORD_HASHES.father,
       email: 'father@aptsjewellers.example',
       phone: '9486246536',
       role: 'owner',
@@ -143,7 +155,7 @@ export function createDefaultAdmins(): AdminProfile[] {
       code: 'Admin 02',
       displayName: 'Rishi',
       username: 'rishi',
-      password: 'rishi@123',
+      password: DEFAULT_ADMIN_PASSWORD_HASHES.rishi,
       email: 'rishi@aptsjewellers.example',
       phone: '9894211474',
       role: 'admin',
@@ -157,7 +169,7 @@ export function createDefaultAdmins(): AdminProfile[] {
       code: 'Admin 03',
       displayName: 'Wife',
       username: 'wife',
-      password: 'wife@123',
+      password: DEFAULT_ADMIN_PASSWORD_HASHES.wife,
       email: 'wife@aptsjewellers.example',
       phone: '',
       role: 'billing_operator',
@@ -171,7 +183,7 @@ export function createDefaultAdmins(): AdminProfile[] {
       code: 'Admin 04',
       displayName: 'Jeeva',
       username: 'jeeva',
-      password: 'jeeva@123',
+      password: DEFAULT_ADMIN_PASSWORD_HASHES.jeeva,
       email: 'jeeva@aptsjewellers.example',
       phone: '',
       role: 'admin',

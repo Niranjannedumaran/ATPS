@@ -35,9 +35,14 @@ import {
 } from '@/lib/db/storage';
 import { isSupabaseConfigured, getSupabaseConfigInfo } from '@/lib/db/supabaseClient';
 import {
+  appendQrAccessLogToCloud,
+  fetchWorkspaceUpdatedAt,
+  isNewerTimestamp,
   pullStateFromSupabase,
   pushStateToSupabase,
+  subscribeToWorkspaceState,
   testSupabaseConnection,
+  type RealtimeStatus,
 } from '@/lib/db/supabaseSync';
 import { createId, nowISO, todayISO } from '@/lib/utils';
 import {
@@ -57,7 +62,12 @@ import {
 import { mergeDatabaseStates } from '@/lib/domain/backup';
 import { addPaise, fromPaise, roundGrams, toPaise } from '@/lib/domain/money';
 import { generateOpaqueQrToken } from '@/lib/domain/qr';
-import { hashPassword, validateNewPassword, verifyPassword } from '@/lib/domain/security';
+import {
+  hashPassword,
+  isHashedPassword,
+  validateNewPassword,
+  verifyPassword,
+} from '@/lib/domain/security';
 import {
   isDailyRateExpired,
   toSafeRate,
@@ -85,7 +95,10 @@ interface CrmContextValue {
     newPassword: string
   ) => Promise<{ ok: boolean; error?: string }>;
   activeAdmin: AdminProfile;
-  setActiveAdminId: (adminId: string) => void;
+  switchAdmin: (
+    adminId: string,
+    password: string
+  ) => Promise<{ ok: boolean; error?: string }>;
   hasPermission: (perm: PermissionKey) => boolean;
   activePage: NavPage;
   setActivePage: (page: NavPage) => void;
@@ -108,7 +121,10 @@ interface CrmContextValue {
 
   // Actions
   updateSettings: (patch: Partial<ShopSettings>) => void;
-  updateAdminProfile: (adminId: string, patch: Partial<AdminProfile>) => { ok: boolean; error?: string };
+  updateAdminProfile: (
+    adminId: string,
+    patch: Partial<AdminProfile>
+  ) => Promise<{ ok: boolean; error?: string }>;
   addCustomer: (input: Omit<Customer, 'id' | 'customerCode' | 'createdAt' | 'updatedAt' | 'createdBy' | 'archived'>) => { ok: boolean; customer?: Customer; duplicateWarning?: string; error?: string };
   updateCustomer: (id: string, patch: Partial<Customer>) => { ok: boolean; error?: string };
   archiveCustomer: (id: string, archived: boolean) => void;
@@ -220,6 +236,7 @@ interface CrmContextValue {
   supabaseUrl: string;
   cloudStatus: 'idle' | 'syncing' | 'connected' | 'needs_migration' | 'error';
   cloudMessage: string;
+  liveSyncMode: 'off' | 'connecting' | 'realtime' | 'polling';
   lastSyncedAt: string | null;
   checkCloudConnection: () => Promise<{ ok: boolean; message: string }>;
   pushToCloud: () => Promise<{ ok: boolean; message: string }>;
@@ -235,7 +252,6 @@ interface CrmContextValue {
 const CrmContext = createContext<CrmContextValue | null>(null);
 
 const THEME_KEY = 'apts_crm_theme';
-const ACTIVE_ADMIN_KEY = 'apts_crm_active_admin';
 const SESSION_AUTH_KEY = 'apts_crm_session_admin_id';
 
 function recalculateInvoicesWithReceipts(
@@ -277,7 +293,7 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [db, setDb] = useState<DatabaseState>(() => createInitialEmptyDatabase());
   const [loading, setLoading] = useState(true);
   const [activeAdminId, setActiveAdminIdState] = useState<string>(
-    () => sessionStorage.getItem(SESSION_AUTH_KEY) || localStorage.getItem(ACTIVE_ADMIN_KEY) || 'admin-01'
+    () => sessionStorage.getItem(SESSION_AUTH_KEY) || 'admin-01'
   );
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() =>
     Boolean(sessionStorage.getItem(SESSION_AUTH_KEY))
@@ -301,8 +317,17 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       : 'Running in local IndexedDB mode.'
   );
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [liveSyncMode, setLiveSyncMode] = useState<CrmContextValue['liveSyncMode']>(() =>
+    isSupabaseConfigured ? 'connecting' : 'off'
+  );
   const syncTimerRef = useRef<number | null>(null);
   const cloudReadyRef = useRef(false);
+  const lastSyncedAtRef = useRef<string | null>(null);
+  const pendingPushRef = useRef(false);
+  const remoteCheckInFlightRef = useRef(false);
+  const isPortalSessionRef = useRef(
+    typeof window !== 'undefined' && /^#\/portal\//.test(window.location.hash)
+  );
 
   const dbRef = useRef(db);
   dbRef.current = db;
@@ -311,6 +336,67 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     document.documentElement.classList.toggle('dark', theme === 'dark');
     localStorage.setItem(THEME_KEY, theme);
   }, [theme]);
+
+  // Track whether this tab is viewing the public customer PDF portal. Portal
+  // browsers must never write a full (possibly stale) CRM snapshot to cloud.
+  useEffect(() => {
+    const syncPortalFlag = () => {
+      isPortalSessionRef.current =
+        typeof window !== 'undefined' && /^#\/portal\//.test(window.location.hash);
+    };
+    window.addEventListener('hashchange', syncPortalFlag);
+    return () => window.removeEventListener('hashchange', syncPortalFlag);
+  }, []);
+
+  const applyCloudState = useCallback(
+    (raw: DatabaseState, updatedAt?: string, message?: string) => {
+      const cloudState = normalizeDatabaseState(raw);
+      dbRef.current = cloudState;
+      setDb(cloudState);
+      saveDatabaseState(cloudState).catch(() => {});
+      cloudReadyRef.current = true;
+      lastSyncedAtRef.current = updatedAt ?? null;
+      if (updatedAt) setLastSyncedAt(updatedAt);
+      if (message) setCloudMessage(message);
+      setCloudStatus('connected');
+    },
+    []
+  );
+
+  // Pull the full snapshot only when another device has written a newer version.
+  const refreshFromCloudIfNewer = useCallback(
+    async (remoteUpdatedAt?: string) => {
+      if (!isSupabaseConfigured || isPortalSessionRef.current) return false;
+      if (pendingPushRef.current || syncTimerRef.current !== null) return false;
+
+      let candidateUpdatedAt = remoteUpdatedAt;
+      if (!candidateUpdatedAt) {
+        if (remoteCheckInFlightRef.current) return false;
+        remoteCheckInFlightRef.current = true;
+        try {
+          const meta = await fetchWorkspaceUpdatedAt();
+          if (!meta.ok || !meta.updatedAt) return false;
+          candidateUpdatedAt = meta.updatedAt;
+        } finally {
+          remoteCheckInFlightRef.current = false;
+        }
+      }
+
+      if (!isNewerTimestamp(candidateUpdatedAt, lastSyncedAtRef.current)) return false;
+
+      const pulled = await pullStateFromSupabase();
+      if (pulled.ok && pulled.state) {
+        applyCloudState(
+          pulled.state,
+          pulled.updatedAt ?? candidateUpdatedAt,
+          'Live update received from another device.'
+        );
+        return true;
+      }
+      return false;
+    },
+    [applyCloudState]
+  );
 
   // Supabase-First Startup: always load live data from Supabase when configured,
   // with IndexedDB acting as fast local cache if offline.
@@ -332,14 +418,8 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       if (pulled.ok && pulled.state) {
         // Cloud has authoritative live data — load it and cache locally
-        const cloudState = normalizeDatabaseState(pulled.state);
-        setDb(cloudState);
-        saveDatabaseState(cloudState).catch(() => {});
-        cloudReadyRef.current = true;
-        setCloudStatus('connected');
-        if (pulled.updatedAt) setLastSyncedAt(pulled.updatedAt);
-        setCloudMessage(pulled.message);
-      } else if (pulled.empty) {
+        applyCloudState(pulled.state, pulled.updatedAt, pulled.message);
+      } else if (pulled.empty && !isPortalSessionRef.current) {
         // Connected & table exists, first run — push local state to Supabase immediately
         setDb(localState);
         const pushed = await pushStateToSupabase(
@@ -348,6 +428,7 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         );
         if (!active) return;
         cloudReadyRef.current = pushed.ok;
+        lastSyncedAtRef.current = pushed.updatedAt ?? null;
         setCloudStatus(pushed.ok ? 'connected' : 'error');
         if (pushed.updatedAt) setLastSyncedAt(pushed.updatedAt);
         setCloudMessage(
@@ -368,7 +449,7 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => {
       active = false;
     };
-  }, []);
+  }, [applyCloudState]);
 
   const commit = useCallback((updater: (prev: DatabaseState) => DatabaseState) => {
     // Compute synchronously from the latest ref so sequential actions in one handler
@@ -379,23 +460,78 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     saveDatabaseState(next).catch((err) => {
       console.error('Failed to persist IndexedDB cache:', err);
     });
-    if (isSupabaseConfigured && cloudReadyRef.current) {
-      if (syncTimerRef.current) window.clearTimeout(syncTimerRef.current);
-      syncTimerRef.current = window.setTimeout(() => {
-        setCloudStatus('syncing');
-        pushStateToSupabase(next, next.admins[0]?.displayName || 'System').then((res) => {
-          if (res.ok && res.updatedAt) {
-            setLastSyncedAt(res.updatedAt);
-            setCloudStatus('connected');
-            setCloudMessage('All changes saved live to Supabase.');
-          } else {
-            setCloudStatus('error');
-            setCloudMessage(res.message);
-          }
-        });
-      }, 300);
+    if (!isSupabaseConfigured || !cloudReadyRef.current || isPortalSessionRef.current) return;
+    pendingPushRef.current = true;
+    if (syncTimerRef.current !== null) window.clearTimeout(syncTimerRef.current);
+    syncTimerRef.current = window.setTimeout(() => {
+      syncTimerRef.current = null;
+      setCloudStatus('syncing');
+      const operatorName =
+        next.admins.find((a) => a.id === activeAdminId)?.displayName ||
+        next.admins[0]?.displayName ||
+        'System';
+      pushStateToSupabase(next, operatorName).then((res) => {
+        pendingPushRef.current = false;
+        if (res.ok && res.updatedAt) {
+          lastSyncedAtRef.current = res.updatedAt;
+          setLastSyncedAt(res.updatedAt);
+          setCloudStatus('connected');
+          setCloudMessage('All changes saved live to Supabase.');
+        } else {
+          setCloudStatus('error');
+          setCloudMessage(res.message);
+        }
+      });
+    }, 300);
+  }, [activeAdminId]);
+
+  // Live Realtime subscription to cloud changes, with lightweight metadata
+  // polling as automatic fallback when the Realtime socket is unavailable.
+  useEffect(() => {
+    if (!isSupabaseConfigured || loading) {
+      if (!isSupabaseConfigured) setLiveSyncMode('off');
+      return;
     }
-  }, []);
+    if (isPortalSessionRef.current) {
+      setLiveSyncMode('off');
+      return;
+    }
+
+    let disposed = false;
+    setLiveSyncMode('connecting');
+
+    const unsubscribe = subscribeToWorkspaceState(
+      (event) => {
+        if (disposed) return;
+        void refreshFromCloudIfNewer(event.updatedAt);
+      },
+      (status: RealtimeStatus) => {
+        if (disposed) return;
+        if (status === 'SUBSCRIBED') setLiveSyncMode('realtime');
+        else setLiveSyncMode('polling');
+      }
+    );
+
+    const poll = () => {
+      if (document.visibilityState === 'hidden') return;
+      void refreshFromCloudIfNewer();
+    };
+    const interval = window.setInterval(poll, 8000);
+    window.addEventListener('focus', poll);
+    document.addEventListener('visibilitychange', poll);
+
+    return () => {
+      disposed = true;
+      unsubscribe();
+      window.clearInterval(interval);
+      window.removeEventListener('focus', poll);
+      document.removeEventListener('visibilitychange', poll);
+      if (syncTimerRef.current !== null) {
+        window.clearTimeout(syncTimerRef.current);
+        syncTimerRef.current = null;
+      }
+    };
+  }, [loading, refreshFromCloudIfNewer]);
 
   // Keep "today" fresh so daily rates expire automatically at midnight / on focus
   useEffect(() => {
@@ -416,7 +552,10 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (res.ok) {
       cloudReadyRef.current = true;
       setCloudStatus('connected');
-      if (res.updatedAt) setLastSyncedAt(res.updatedAt);
+      if (res.updatedAt) {
+        lastSyncedAtRef.current = res.updatedAt;
+        setLastSyncedAt(res.updatedAt);
+      }
     } else if (res.needsMigration) {
       cloudReadyRef.current = false;
       setCloudStatus('needs_migration');
@@ -429,14 +568,22 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   const pushToCloud = useCallback(async () => {
+    if (isPortalSessionRef.current) {
+      return { ok: false, message: 'Cloud writes are disabled on the customer portal.' };
+    }
     setCloudStatus('syncing');
+    pendingPushRef.current = true;
     const operatorName =
       dbRef.current.admins.find((a) => a.id === activeAdminId)?.displayName || 'Admin';
     const res = await pushStateToSupabase(dbRef.current, operatorName);
+    pendingPushRef.current = false;
     if (res.ok) {
       cloudReadyRef.current = true;
       setCloudStatus('connected');
-      if (res.updatedAt) setLastSyncedAt(res.updatedAt);
+      if (res.updatedAt) {
+        lastSyncedAtRef.current = res.updatedAt;
+        setLastSyncedAt(res.updatedAt);
+      }
     } else if (res.needsMigration) {
       setCloudStatus('needs_migration');
     } else {
@@ -450,63 +597,94 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setCloudStatus('syncing');
     const res = await pullStateFromSupabase();
     if (res.ok && res.state) {
-      const cloudState = normalizeDatabaseState(res.state);
-      setDb(cloudState);
-      dbRef.current = cloudState;
-      await saveDatabaseState(cloudState);
-      cloudReadyRef.current = true;
-      setCloudStatus('connected');
-      if (res.updatedAt) setLastSyncedAt(res.updatedAt);
-      setCloudMessage(res.message);
+      applyCloudState(res.state, res.updatedAt, res.message);
+      await saveDatabaseState(normalizeDatabaseState(res.state));
       return { ok: true, message: res.message };
     }
     setCloudStatus('error');
     setCloudMessage(res.message);
     return { ok: false, message: res.message };
-  }, []);
+  }, [applyCloudState]);
 
   const activeAdmin = useMemo(() => {
     return db.admins.find((a) => a.id === activeAdminId) ?? db.admins[0];
   }, [db.admins, activeAdminId]);
 
-  const setActiveAdminId = useCallback((id: string) => {
-    setActiveAdminIdState(id);
-    localStorage.setItem(ACTIVE_ADMIN_KEY, id);
-    sessionStorage.setItem(SESSION_AUTH_KEY, id);
-  }, []);
-
-  const login = useCallback(async (username: string, password: string) => {
-    const u = username.trim().toLowerCase();
-    const p = password;
-    if (!u || !p) {
-      return { ok: false, error: 'Please enter both Admin ID and password.' };
+  /**
+   * Switch the active operator only after re-verifying that operator's own
+   * password. Never allows silently impersonating another administrator.
+   */
+  const switchAdmin = useCallback(async (adminId: string, password: string) => {
+    const target = dbRef.current.admins.find((a) => a.id === adminId);
+    if (!target || !target.isActive) {
+      return { ok: false, error: 'Administrator not found or inactive.' };
     }
-    const admin = dbRef.current.admins.find(
-      (a) =>
-        a.isActive &&
-        (a.username.toLowerCase() === u || a.displayName.toLowerCase() === u || a.code.toLowerCase() === u)
-    );
-    if (!admin) {
-      return { ok: false, error: 'Admin ID not found or inactive.' };
+    if (!target.password) {
+      return { ok: false, error: 'No password is set for this administrator.' };
     }
-    const expected = admin.password || `${admin.username.toLowerCase()}@123`;
-    const matched = await verifyPassword(p, expected);
+    const matched = await verifyPassword(password, target.password);
     if (!matched) {
-      return { ok: false, error: 'Incorrect password.' };
+      return { ok: false, error: 'Incorrect password for this administrator.' };
     }
-    setActiveAdminIdState(admin.id);
-    setIsAuthenticated(true);
-    sessionStorage.setItem(SESSION_AUTH_KEY, admin.id);
-    localStorage.setItem(ACTIVE_ADMIN_KEY, admin.id);
+    setActiveAdminIdState(target.id);
+    sessionStorage.setItem(SESSION_AUTH_KEY, target.id);
     return { ok: true };
   }, []);
+
+  const login = useCallback(
+    async (username: string, password: string) => {
+      const u = username.trim().toLowerCase();
+      const p = password;
+      if (!u || !p) {
+        return { ok: false, error: 'Please enter both Admin ID and password.' };
+      }
+      const admin = dbRef.current.admins.find(
+        (a) =>
+          a.isActive &&
+          (a.username.toLowerCase() === u ||
+            a.displayName.toLowerCase() === u ||
+            a.code.toLowerCase() === u)
+      );
+      if (!admin) {
+        return { ok: false, error: 'Admin ID not found or inactive.' };
+      }
+      if (!admin.password) {
+        return {
+          ok: false,
+          error: 'Login password is not configured for this administrator. Contact the shop owner.',
+        };
+      }
+      const matched = await verifyPassword(p, admin.password);
+      if (!matched) {
+        return { ok: false, error: 'Incorrect password.' };
+      }
+      setActiveAdminIdState(admin.id);
+      setIsAuthenticated(true);
+      sessionStorage.setItem(SESSION_AUTH_KEY, admin.id);
+
+      // Transparently upgrade any legacy plaintext password to salted SHA-256.
+      if (!isHashedPassword(admin.password)) {
+        const upgraded = await hashPassword(p);
+        commit((prev) => ({
+          ...prev,
+          admins: prev.admins.map((a) =>
+            a.id === admin.id ? { ...a, password: upgraded, updatedAt: nowISO() } : a
+          ),
+        }));
+      }
+      return { ok: true };
+    },
+    [commit]
+  );
 
   const changeOwnPassword = useCallback(
     async (currentPassword: string, newPassword: string) => {
       const admin = dbRef.current.admins.find((a) => a.id === activeAdminId);
       if (!admin) return { ok: false, error: 'Active administrator not found.' };
-      const expected = admin.password || `${admin.username.toLowerCase()}@123`;
-      const ok = await verifyPassword(currentPassword, expected);
+      if (!admin.password) {
+        return { ok: false, error: 'No password is currently set for this administrator.' };
+      }
+      const ok = await verifyPassword(currentPassword, admin.password);
       if (!ok) return { ok: false, error: 'Current password is incorrect.' };
       const check = validateNewPassword(newPassword);
       if (!check.valid) return { ok: false, error: check.error || 'Invalid new password.' };
@@ -641,20 +819,55 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const updateAdminProfile = useCallback(
-    (adminId: string, patch: Partial<AdminProfile>) => {
+    async (adminId: string, patch: Partial<AdminProfile>) => {
       const target = dbRef.current.admins.find((a) => a.id === adminId);
       if (!target) return { ok: false, error: 'Administrator not found.' };
+
+      const nextPatch: Partial<AdminProfile> = { ...patch };
+      const username = (nextPatch.username ?? target.username).trim().toLowerCase();
+      if (!username) {
+        return { ok: false, error: 'Admin login username is required.' };
+      }
+      const duplicate = dbRef.current.admins.find(
+        (a) => a.id !== adminId && a.username.toLowerCase() === username
+      );
+      if (duplicate) {
+        return { ok: false, error: `Username "${username}" is already used by ${duplicate.code}.` };
+      }
+      nextPatch.username = username;
+
+      const newPassword = nextPatch.password;
+      delete nextPatch.password;
+      let hashedPassword: string | undefined;
+      if (newPassword && newPassword.trim().length > 0) {
+        const check = validateNewPassword(newPassword);
+        if (!check.valid) {
+          return { ok: false, error: check.error || 'Invalid password.' };
+        }
+        hashedPassword = await hashPassword(newPassword);
+      }
+
       commit((prev) => ({
         ...prev,
         admins: prev.admins.map((a) =>
-          a.id === adminId ? { ...a, ...patch, updatedAt: nowISO() } : a
+          a.id === adminId
+            ? {
+                ...a,
+                ...nextPatch,
+                username,
+                ...(hashedPassword ? { password: hashedPassword } : {}),
+                updatedAt: nowISO(),
+              }
+            : a
         ),
         auditLogs: pushAudit(prev, {
           entityType: 'admin',
           entityId: adminId,
-          entityLabel: patch.displayName || target.displayName,
+          entityLabel: nextPatch.displayName || target.displayName,
           action: 'update',
-          summary: `Updated administrator profile ${target.code} (${patch.displayName || target.displayName}).`,
+          summary: `Updated administrator profile ${target.code} (${
+            nextPatch.displayName || target.displayName
+          })${hashedPassword ? ' including a new login password' : ''}.`,
         }),
       }));
       return { ok: true };
@@ -2041,17 +2254,29 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const logQrAccess = useCallback(
     (entry: Omit<QrAccessLog, 'id' | 'createdAt'>) => {
-      commit((prev) => ({
-        ...prev,
-        qrAccessLogs: [
-          {
-            ...entry,
-            id: createId(),
-            createdAt: nowISO(),
-          },
-          ...(prev.qrAccessLogs ?? []),
-        ].slice(0, 500),
-      }));
+      const appendLocally = () => {
+        commit((prev) => ({
+          ...prev,
+          qrAccessLogs: [
+            {
+              ...entry,
+              id: createId(),
+              createdAt: nowISO(),
+            },
+            ...(prev.qrAccessLogs ?? []),
+          ].slice(0, 500),
+        }));
+      };
+
+      if (isSupabaseConfigured) {
+        // Append atomically in cloud via RPC so the customer's browser never
+        // overwrites the live shop snapshot; shop devices see it via Realtime.
+        void appendQrAccessLogToCloud(entry).then((res) => {
+          if (!res.ok) appendLocally();
+        });
+        return;
+      }
+      appendLocally();
     },
     [commit]
   );
@@ -2064,7 +2289,7 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     logout,
     changeOwnPassword,
     activeAdmin,
-    setActiveAdminId,
+    switchAdmin,
     hasPermission,
     activePage,
     setActivePage,
@@ -2111,6 +2336,7 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     supabaseUrl: getSupabaseConfigInfo().url,
     cloudStatus,
     cloudMessage,
+    liveSyncMode,
     lastSyncedAt,
     checkCloudConnection,
     pushToCloud,

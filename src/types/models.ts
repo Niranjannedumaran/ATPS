@@ -92,7 +92,7 @@ export interface AdminProfile {
   isOwner?: boolean;
   permissions: PermissionKey[];
   password?: string; // Per-admin login password (configurable by Owner)
-  pinCode?: string; // Optional quick switch PIN hash/demo check
+  pinCode?: string; // Reserved for optional hardware keypad PIN (hashed)
   createdAt: string;
   updatedAt: string;
 }

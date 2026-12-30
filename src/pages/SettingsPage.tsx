@@ -34,6 +34,7 @@ export const SettingsPage: React.FC = () => {
     supabaseUrl,
     cloudStatus,
     cloudMessage,
+    liveSyncMode,
     lastSyncedAt,
     checkCloudConnection,
     pushToCloud,
@@ -452,12 +453,35 @@ export const SettingsPage: React.FC = () => {
               </span>
             )}
           </div>
+          <div className="flex flex-wrap items-center gap-2 text-ink-secondary">
+            <span>Live updates:</span>
+            <Badge
+              tone={
+                liveSyncMode === 'realtime'
+                  ? 'success'
+                  : liveSyncMode === 'polling'
+                  ? 'warning'
+                  : liveSyncMode === 'connecting'
+                  ? 'neutral'
+                  : 'neutral'
+              }
+            >
+              {liveSyncMode === 'realtime'
+                ? 'Realtime websocket active'
+                : liveSyncMode === 'polling'
+                ? 'Polling fallback (8s) — run migration 004 for Realtime'
+                : liveSyncMode === 'connecting'
+                ? 'Connecting...'
+                : 'Inactive'}
+            </Badge>
+          </div>
           <p className="text-ink-secondary">{cloudMessage}</p>
           {cloudStatus === 'needs_migration' && (
             <div className="rounded-lg border border-warning/30 bg-warning-soft p-3 text-warning">
               Open your Supabase SQL Editor and run{' '}
-              <code>supabase/migrations/001_initial_schema.sql</code> followed by{' '}
-              <code>supabase/migrations/002_crm_sync_table.sql</code>.
+              <code>supabase/migrations/001_initial_schema.sql</code>,{' '}
+              <code>supabase/migrations/002_crm_sync_table.sql</code>, then{' '}
+              <code>supabase/migrations/004_realtime_workspace.sql</code>.
             </div>
           )}
           <div className="flex flex-wrap gap-2">

@@ -20,10 +20,13 @@ import { formatINR } from '@/lib/domain/money';
 import type { AdminProfile, AdminRole, PermissionKey } from '@/types/models';
 
 export const AdminsPage: React.FC = () => {
-  const { db, updateAdminProfile, activeAdmin, setActiveAdminId } = useCrm();
+  const { db, updateAdminProfile, activeAdmin, switchAdmin } = useCrm();
   const toast = useToast();
 
   const [editing, setEditing] = useState<AdminProfile | null>(null);
+  const [switchTarget, setSwitchTarget] = useState<AdminProfile | null>(null);
+  const [switchPw, setSwitchPw] = useState('');
+  const [switchError, setSwitchError] = useState('');
   const [form, setForm] = useState<{
     displayName: string;
     username: string;
@@ -78,7 +81,7 @@ export const AdminsPage: React.FC = () => {
     setForm({
       displayName: adm.displayName,
       username: adm.username,
-      password: adm.password || `${adm.username.toLowerCase()}@123`,
+      password: '',
       email: adm.email,
       phone: adm.phone,
       role: adm.role,
@@ -96,16 +99,30 @@ export const AdminsPage: React.FC = () => {
     }));
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editing) return;
-    const res = updateAdminProfile(editing.id, form);
+    const res = await updateAdminProfile(editing.id, form);
     if (!res.ok) {
       toast.error(res.error || 'Could not update admin.');
       return;
     }
     toast.success(`Updated ${editing.code} (${form.displayName}).`);
     setEditing(null);
+  };
+
+  const handleSwitch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!switchTarget) return;
+    const res = await switchAdmin(switchTarget.id, switchPw);
+    if (!res.ok) {
+      setSwitchError(res.error || 'Could not switch administrator.');
+      return;
+    }
+    toast.success(`Now operating as ${switchTarget.displayName}.`);
+    setSwitchTarget(null);
+    setSwitchPw('');
+    setSwitchError('');
   };
 
   return (
@@ -138,7 +155,15 @@ export const AdminsPage: React.FC = () => {
                 </div>
                 <div className="flex gap-1.5">
                   {adm.id !== activeAdmin.id && (
-                    <Button variant="ghost" size="sm" onClick={() => setActiveAdminId(adm.id)}>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        setSwitchPw('');
+                        setSwitchError('');
+                        setSwitchTarget(adm);
+                      }}
+                    >
                       Switch
                     </Button>
                   )}
@@ -203,12 +228,13 @@ export const AdminsPage: React.FC = () => {
                 onChange={(e) => setForm((f) => ({ ...f, username: e.target.value.toLowerCase() }))}
               />
             </Field>
-            <Field label="Login Password">
+            <Field label="Reset Login Password">
               <Input
-                type="text"
+                type="password"
+                autoComplete="new-password"
                 value={form.password}
                 onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))}
-                placeholder="Set password"
+                placeholder="Leave blank to keep current password"
               />
             </Field>
             <Field label="Phone">
@@ -263,6 +289,44 @@ export const AdminsPage: React.FC = () => {
           <div className="flex justify-end gap-2 pt-2 border-t border-line">
             <Button variant="outline" onClick={() => setEditing(null)}>Cancel</Button>
             <Button variant="gold" type="submit">Save Profile</Button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        open={Boolean(switchTarget)}
+        onClose={() => {
+          setSwitchTarget(null);
+          setSwitchPw('');
+          setSwitchError('');
+        }}
+        title={`Switch Operator — ${switchTarget?.displayName ?? ''}`}
+        subtitle="Enter that administrator's password to continue. All actions will be attributed to them."
+        maxWidth="max-w-sm"
+      >
+        <form onSubmit={handleSwitch} className="space-y-3">
+          <Field label={`Password for @${switchTarget?.username ?? ''}`} required>
+            <Input
+              required
+              autoFocus
+              type="password"
+              value={switchPw}
+              onChange={(e) => setSwitchPw(e.target.value)}
+            />
+          </Field>
+          {switchError && <p className="text-xs text-danger">{switchError}</p>}
+          <div className="flex justify-end gap-2 pt-2">
+            <Button
+              variant="outline"
+              onClick={() => {
+                setSwitchTarget(null);
+                setSwitchPw('');
+                setSwitchError('');
+              }}
+            >
+              Cancel
+            </Button>
+            <Button variant="gold" type="submit">Switch Operator</Button>
           </div>
         </form>
       </Modal>

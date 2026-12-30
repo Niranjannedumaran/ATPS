@@ -1,25 +1,55 @@
-import React, { useEffect, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useState } from 'react';
 import { ToastProvider } from '@/context/ToastContext';
 import { CrmProvider, useCrm } from '@/context/CrmContext';
 import { AppShell } from '@/components/layout/AppShell';
 import { PrintOverlays } from '@/components/print/PrintModal';
 import { CustomerPortalPage } from '@/pages/CustomerPortalPage';
 import { LoginPage } from '@/pages/LoginPage';
-import { DashboardPage } from '@/pages/DashboardPage';
-import { CustomersPage } from '@/pages/CustomersPage';
-import { CustomerDetailPage } from '@/pages/CustomerDetailPage';
-import { ProductsPage } from '@/pages/ProductsPage';
-import { RatesPage } from '@/pages/RatesPage';
-import { EstimatesPage } from '@/pages/EstimatesPage';
-import { BillingPage } from '@/pages/BillingPage';
-import { InvoicesPage } from '@/pages/InvoicesPage';
-import { ReceiptsPage } from '@/pages/ReceiptsPage';
-import { InventoryPage } from '@/pages/InventoryPage';
-import { AdminsPage } from '@/pages/AdminsPage';
-import { ExpensesPage } from '@/pages/ExpensesPage';
-import { ReportsPage } from '@/pages/ReportsPage';
-import { AuditLogsPage } from '@/pages/AuditLogsPage';
-import { SettingsPage } from '@/pages/SettingsPage';
+
+// Route-level code splitting keeps the first paint (login / dashboard shell) fast.
+const DashboardPage = lazy(() =>
+  import('@/pages/DashboardPage').then((m) => ({ default: m.DashboardPage }))
+);
+const CustomersPage = lazy(() =>
+  import('@/pages/CustomersPage').then((m) => ({ default: m.CustomersPage }))
+);
+const CustomerDetailPage = lazy(() =>
+  import('@/pages/CustomerDetailPage').then((m) => ({ default: m.CustomerDetailPage }))
+);
+const ProductsPage = lazy(() =>
+  import('@/pages/ProductsPage').then((m) => ({ default: m.ProductsPage }))
+);
+const RatesPage = lazy(() => import('@/pages/RatesPage').then((m) => ({ default: m.RatesPage })));
+const EstimatesPage = lazy(() =>
+  import('@/pages/EstimatesPage').then((m) => ({ default: m.EstimatesPage }))
+);
+const BillingPage = lazy(() =>
+  import('@/pages/BillingPage').then((m) => ({ default: m.BillingPage }))
+);
+const InvoicesPage = lazy(() =>
+  import('@/pages/InvoicesPage').then((m) => ({ default: m.InvoicesPage }))
+);
+const ReceiptsPage = lazy(() =>
+  import('@/pages/ReceiptsPage').then((m) => ({ default: m.ReceiptsPage }))
+);
+const InventoryPage = lazy(() =>
+  import('@/pages/InventoryPage').then((m) => ({ default: m.InventoryPage }))
+);
+const AdminsPage = lazy(() =>
+  import('@/pages/AdminsPage').then((m) => ({ default: m.AdminsPage }))
+);
+const ExpensesPage = lazy(() =>
+  import('@/pages/ExpensesPage').then((m) => ({ default: m.ExpensesPage }))
+);
+const ReportsPage = lazy(() =>
+  import('@/pages/ReportsPage').then((m) => ({ default: m.ReportsPage }))
+);
+const AuditLogsPage = lazy(() =>
+  import('@/pages/AuditLogsPage').then((m) => ({ default: m.AuditLogsPage }))
+);
+const SettingsPage = lazy(() =>
+  import('@/pages/SettingsPage').then((m) => ({ default: m.SettingsPage }))
+);
 
 const PageRouter: React.FC = () => {
   const { activePage, loading, isAuthenticated, printInvoiceId, printReceiptId } = useCrm();
@@ -104,7 +134,17 @@ const PageRouter: React.FC = () => {
   return (
     <>
       <div className={hasPrintOverlay ? 'no-print' : undefined}>
-        <AppShell>{renderPage()}</AppShell>
+        <AppShell>
+          <Suspense
+            fallback={
+              <div className="py-20 text-center text-sm text-ink-secondary" role="status">
+                Loading page...
+              </div>
+            }
+          >
+            {renderPage()}
+          </Suspense>
+        </AppShell>
       </div>
       <PrintOverlays />
     </>

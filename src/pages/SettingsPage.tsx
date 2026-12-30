@@ -221,12 +221,23 @@ export const SettingsPage: React.FC = () => {
         <Card>
           <CardHeader><CardTitle>Numbering Sequences &amp; Compliance Rules</CardTitle></CardHeader>
           <CardBody className="space-y-4">
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+            <div className="text-xs text-ink-secondary rounded-lg border border-line bg-subtle px-3 py-2">
+              Every customer gets an independent sequence: Order / Ref, Estimate, Invoice and Receipt
+              numbers use <strong>PREFIX/CUSTOMER_CODE/SEQ</strong> (e.g., <strong>INV/APTS-01/001</strong>),
+              and line items get customer-unique item refs (e.g., <strong>APTS-01-001</strong>).
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-6 gap-3">
               <Field label="Financial Year">
                 <Input value={form.financialYear} onChange={(e) => setForm((f) => ({ ...f, financialYear: e.target.value }))} />
               </Field>
               <Field label="Invoice Prefix">
                 <Input value={form.invoicePrefix} onChange={(e) => setForm((f) => ({ ...f, invoicePrefix: e.target.value.toUpperCase() }))} />
+              </Field>
+              <Field label="Order Ref Prefix">
+                <Input
+                  value={form.orderPrefix ?? 'ORD'}
+                  onChange={(e) => setForm((f) => ({ ...f, orderPrefix: e.target.value.toUpperCase() }))}
+                />
               </Field>
               <Field label="Estimate Prefix">
                 <Input value={form.estimatePrefix} onChange={(e) => setForm((f) => ({ ...f, estimatePrefix: e.target.value.toUpperCase() }))} />
@@ -300,13 +311,13 @@ export const SettingsPage: React.FC = () => {
                   }
                 />
               </Field>
-              <Field label="Item Ref Prefix">
+              <Field label="Item Ref Prefix" hint="Used only if customer code is blank">
                 <Input
                   value={form.customerItemPrefix ?? 'APTS'}
                   onChange={(e) => setForm((f) => ({ ...f, customerItemPrefix: e.target.value.toUpperCase() }))}
                 />
               </Field>
-              <Field label="Item Padding" hint="e.g., 3 → APTS-005">
+              <Field label="Item Padding" hint="e.g., APTS-01-005">
                 <Input
                   type="number"
                   min={0}

@@ -1,5 +1,6 @@
 import type { DatabaseState } from '@/types/models';
 import { todayISO } from '@/lib/utils';
+import { reconcileCustomerSequences } from '@/lib/domain/numbering';
 import {
   createInitialEmptyDatabase,
   DEFAULT_ADMIN_PASSWORD_HASHES,
@@ -85,6 +86,7 @@ export function normalizeDatabaseState(result: DatabaseState): DatabaseState {
     customerPadding: result.settings.customerPadding ?? 2,
     customerItemPrefix: result.settings.customerItemPrefix ?? 'APTS',
     customerItemPadding: result.settings.customerItemPadding ?? 3,
+    orderPrefix: result.settings.orderPrefix ?? 'ORD',
     digitalPortalEnabled: result.settings.digitalPortalEnabled ?? true,
     customerQrEnabled: result.settings.customerQrEnabled ?? true,
     upiQrEnabled: result.settings.upiQrEnabled ?? true,
@@ -94,12 +96,16 @@ export function normalizeDatabaseState(result: DatabaseState): DatabaseState {
     dailySilverRate: rawSilver,
     dailyRateDate,
   };
-  return {
+  const withNormalizedBase: DatabaseState = {
     ...result,
     settings: migratedSettings,
     admins: migratedAdmins,
     qrTokens: result.qrTokens ?? [],
     qrAccessLogs: result.qrAccessLogs ?? [],
+  };
+  return {
+    ...withNormalizedBase,
+    customers: reconcileCustomerSequences(withNormalizedBase),
   };
 }
 

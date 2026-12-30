@@ -45,8 +45,13 @@
   - Pre-GST deductions (invoice discount + before-GST exchange) cannot exceed the taxable subtotal; item-level taxable values, taxes, and line totals are recalculated proportionally so item totals always reconcile to the invoice.
 - **PAN Threshold Compliance Warning**:
   - Configurable threshold (default `₹2,00,000`). Shows a non-blocking compliance reminder if the invoice exceeds the threshold and customer PAN is blank.
-- **Invoice Numbering**:
-  - Format: `INV/26-27/0001` (max 16 chars, financial-year sequential, never reused after cancellation).
+- **Per-Customer Document Numbering**:
+  - Each customer has independent monotonic counters for Order / Ref No, Estimate, Invoice and Receipt.
+  - Format: `PREFIX/CUSTOMER_CODE/SEQ` (e.g., `ORD/APTS-01/001`, `EST/APTS-01/001`, `INV/APTS-01/001`, `RCP/APTS-01/001`), never reused after cancellation.
+  - Customer line items receive unique per-customer item refs (e.g., `APTS-01-001`) that carry from an estimate into its converted invoice.
+  - Invoice numbers stay within the GST 16-character cap; sequence padding shrinks and the customer code compacts only when needed. Existing historical numbers are preserved and new sequences continue after the highest number already issued for that customer.
+  - Expenses are shop-level (not customer-specific) and remain globally sequential as `EXP/26-27/0001`.
+  - Manual Order / Ref No overrides are accepted only when unique across all invoices.
 
 ## 4. Rate Snapshot & Daily Rate Lifecycle Rule
 - **Daily gold & silver rates** (`dailyGoldRate`, `dailySilverRate`, `dailyRateDate`):

@@ -187,6 +187,14 @@ export const LineItemEditor: React.FC<LineItemEditorProps> = ({
           <span className="inline-flex items-center justify-center w-6 h-6 rounded-md bg-brand text-white text-[11px] font-semibold">
             {index + 1}
           </span>
+          {item.customerItemRef && (
+            <span
+              className="rounded-md border border-line bg-subtle px-2 py-1 text-[10px] font-medium uppercase tracking-wide text-ink-secondary tabular-nums"
+              title="Customer-specific item reference (auto-assigned on save)"
+            >
+              {item.customerItemRef}
+            </span>
+          )}
           <Select
             value={item.productId ?? ''}
             onChange={(e) => handleSelectProduct(e.target.value)}

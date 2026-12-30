@@ -63,6 +63,13 @@ import { mergeDatabaseStates } from '@/lib/domain/backup';
 import { addPaise, fromPaise, roundGrams, toPaise } from '@/lib/domain/money';
 import { generateOpaqueQrToken } from '@/lib/domain/qr';
 import {
+  assignMissingItemRefs,
+  buildCustomerDocumentNumber,
+  EMPTY_CUSTOMER_SEQUENCES,
+  resolveCustomerSequence,
+  withCustomerSequence,
+} from '@/lib/domain/numbering';
+import {
   hashPassword,
   isHashedPassword,
   validateNewPassword,
@@ -306,8 +313,16 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [printReceiptId, setPrintReceiptId] = useState<string | null>(null);
   const [globalSearch, setGlobalSearch] = useState('');
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
-    const saved = localStorage.getItem(THEME_KEY);
-    return saved === 'dark' ? 'dark' : 'light';
+    try {
+      const saved = localStorage.getItem(THEME_KEY);
+      if (saved === 'dark' || saved === 'light') return saved;
+      return typeof window !== 'undefined' &&
+        window.matchMedia?.('(prefers-color-scheme: dark)').matches
+        ? 'dark'
+        : 'light';
+    } catch {
+      return 'light';
+    }
   });
   const [today, setToday] = useState<string>(() => todayISO());
   const [cloudStatus, setCloudStatus] = useState<CrmContextValue['cloudStatus']>('idle');
@@ -334,7 +349,11 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark');
-    localStorage.setItem(THEME_KEY, theme);
+    try {
+      localStorage.setItem(THEME_KEY, theme);
+    } catch {
+      // Storage may be unavailable in private browsing; theme still applies in-memory.
+    }
   }, [theme]);
 
   // Track whether this tab is viewing the public customer PDF portal. Portal
@@ -905,6 +924,7 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           fullName: input.fullName.trim(),
           phone: input.phone.trim(),
           itemSequence: 0,
+          documentSequences: { ...EMPTY_CUSTOMER_SEQUENCES },
           archived: false,
           createdBy: activeAdmin.displayName,
           createdAt: ts,
@@ -1384,33 +1404,47 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       commit((prev) => {
         const ts = nowISO();
         const existing = params.id ? prev.estimates.find((e) => e.id === params.id) : undefined;
+        const currentCustomer = prev.customers.find((c) => c.id === customer.id) ?? customer;
         const nextSeq = existing ? prev.sequences.estimateSeq : prev.sequences.estimateSeq + 1;
-        const estNumber = existing
-          ? existing.estimateNumber
-          : formatDocNumber(prev.settings.estimatePrefix, prev.settings.financialYear, nextSeq);
+        let estNumber: string;
+        let nextCustomer = currentCustomer;
+        if (existing) {
+          estNumber = existing.estimateNumber;
+        } else {
+          const built = buildCustomerDocumentNumber(
+            prev,
+            currentCustomer,
+            'estimate',
+            resolveCustomerSequence(prev, currentCustomer, 'estimate') + 1
+          );
+          estNumber = built.number;
+          nextCustomer = withCustomerSequence(currentCustomer, 'estimate', built.sequence);
+        }
+        const assignedItems = assignMissingItemRefs(prev, nextCustomer, lineItems);
+        nextCustomer = assignedItems.customer;
 
         const estimate: Estimate = {
           id: existing?.id ?? createId(),
           estimateNumber: estNumber,
-          customerId: customer.id,
+          customerId: currentCustomer.id,
           customerSnapshot: {
-            customerCode: customer.customerCode,
-            fullName: customer.fullName,
-            phone: customer.phone,
-            address: customer.address,
-            city: customer.city,
-            state: customer.state,
-            stateCode: customer.stateCode,
-            pincode: customer.pincode,
-            gstin: customer.gstin,
-            pan: customer.pan,
+            customerCode: currentCustomer.customerCode,
+            fullName: currentCustomer.fullName,
+            phone: currentCustomer.phone,
+            address: currentCustomer.address,
+            city: currentCustomer.city,
+            state: currentCustomer.state,
+            stateCode: currentCustomer.stateCode,
+            pincode: currentCustomer.pincode,
+            gstin: currentCustomer.gstin,
+            pan: currentCustomer.pan,
           },
           estimateDate: params.estimateDate,
           validUntil: params.validUntil,
           placeOfSupplyCode: params.placeOfSupplyCode,
           placeOfSupplyName: getStateNameByCode(params.placeOfSupplyCode),
           status: params.status ?? existing?.status ?? 'draft',
-          items: lineItems,
+          items: assignedItems.items,
           invoiceDiscount: params.invoiceDiscount,
           exchange: params.exchange,
           totalGrossWeight: val.totalGrossWeight,
@@ -1457,6 +1491,7 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return {
           ...prev,
           estimates: nextEstimates,
+          customers: prev.customers.map((c) => (c.id === nextCustomer.id ? nextCustomer : c)),
           customerActivities: activities,
           sequences: { ...prev.sequences, estimateSeq: nextSeq },
           auditLogs: pushAudit(prev, {
@@ -1464,7 +1499,7 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             entityId: estimate.id,
             entityLabel: estimate.estimateNumber,
             action: existing ? 'update' : 'create',
-            summary: `${existing ? 'Updated' : 'Created'} estimate ${estimate.estimateNumber} for ${customer.fullName} (₹${estimate.grandTotal.toLocaleString('en-IN')}).`,
+            summary: `${existing ? 'Updated' : 'Created'} estimate ${estimate.estimateNumber} for ${currentCustomer.fullName} (₹${estimate.grandTotal.toLocaleString('en-IN')}).`,
           }),
         };
       });
@@ -1508,15 +1543,51 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         computed: val.items[idx],
       }));
 
+      const manualOrderRef = params.orderRef?.trim();
+      if (manualOrderRef) {
+        const duplicateOrderRef = dbRef.current.invoices.find(
+          (inv) => (inv.orderRef ?? '').trim().toUpperCase() === manualOrderRef.toUpperCase()
+        );
+        if (duplicateOrderRef) {
+          return {
+            ok: false,
+            error: `Order / Ref No "${manualOrderRef}" is already used on ${duplicateOrderRef.invoiceNumber}. Use a unique reference.`,
+          };
+        }
+      }
+
       let created: Invoice | undefined;
       commit((prev) => {
         const ts = nowISO();
         const nextSeq = prev.sequences.invoiceSeq + 1;
-        const invoiceNumber = formatDocNumber(
-          prev.settings.invoicePrefix,
-          prev.settings.financialYear,
-          nextSeq
+        const currentCustomer = prev.customers.find((c) => c.id === customer.id) ?? customer;
+        const builtInvoice = buildCustomerDocumentNumber(
+          prev,
+          currentCustomer,
+          'invoice',
+          resolveCustomerSequence(prev, currentCustomer, 'invoice') + 1
         );
+        const invoiceNumber = builtInvoice.number;
+        let nextCustomer = withCustomerSequence(currentCustomer, 'invoice', builtInvoice.sequence);
+
+        let orderRef: string | undefined;
+        if (manualOrderRef) {
+          orderRef = manualOrderRef;
+        } else {
+          const builtOrder = buildCustomerDocumentNumber(
+            prev,
+            nextCustomer,
+            'order',
+            resolveCustomerSequence(prev, nextCustomer, 'order') + 1
+          );
+          orderRef = builtOrder.number;
+          nextCustomer = withCustomerSequence(nextCustomer, 'order', builtOrder.sequence);
+        }
+
+        const assignedItems = assignMissingItemRefs(prev, nextCustomer, lineItems);
+        nextCustomer = assignedItems.customer;
+        const finalLineItems = assignedItems.items;
+
         const respAdmin = prev.admins.find((a) => a.id === params.responsibleAdminId);
         const invoice: Invoice = {
           id: createId(),
@@ -1529,22 +1600,22 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           placeOfSupplyName: getStateNameByCode(params.placeOfSupplyCode),
           sourceEstimateId: params.sourceEstimateId,
           sourceEstimateNumber: params.sourceEstimateNumber,
-          customerId: customer.id,
+          customerId: currentCustomer.id,
           customerSnapshot: {
-            customerCode: customer.customerCode,
-            fullName: customer.fullName,
-            phone: customer.phone,
-            address: customer.address,
-            city: customer.city,
-            state: customer.state,
-            stateCode: customer.stateCode,
-            pincode: customer.pincode,
-            gstin: customer.gstin,
-            pan: customer.pan,
+            customerCode: currentCustomer.customerCode,
+            fullName: currentCustomer.fullName,
+            phone: currentCustomer.phone,
+            address: currentCustomer.address,
+            city: currentCustomer.city,
+            state: currentCustomer.state,
+            stateCode: currentCustomer.stateCode,
+            pincode: currentCustomer.pincode,
+            gstin: currentCustomer.gstin,
+            pan: currentCustomer.pan,
           },
           sameAsBilling: params.sameAsBilling ?? true,
           consigneeSnapshot: params.sameAsBilling === false ? params.consigneeSnapshot : undefined,
-          orderRef: params.orderRef,
+          orderRef,
           salespersonName: params.salespersonName,
           reverseCharge: params.reverseCharge ?? false,
           metalWeightSubtotals: val.metalWeightSubtotals,
@@ -1563,7 +1634,7 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             branch: prev.settings.branch,
             upiId: prev.settings.upiId,
           },
-          items: lineItems,
+          items: finalLineItems,
           taxSummaryLines: val.taxSummaryLines.map((l) => ({
             hsnCode: l.hsnCode,
             gstRatePercent: l.gstRatePercent,
@@ -1613,7 +1684,7 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         let nextProducts = prev.products;
         const newMovements: InventoryMovement[] = [];
         if (params.deductStock !== false) {
-          for (const it of lineItems) {
+          for (const it of finalLineItems) {
             if (!it.productId) continue;
             const prod = nextProducts.find((p) => p.id === it.productId);
             if (!prod) continue;
@@ -1703,6 +1774,7 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ...prev,
           invoices: [invoice, ...prev.invoices],
           estimates: nextEstimates,
+          customers: prev.customers.map((c) => (c.id === nextCustomer.id ? nextCustomer : c)),
           products: nextProducts,
           inventoryMovements: [...newMovements, ...prev.inventoryMovements],
           customerActivities: activities,
@@ -1713,7 +1785,7 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             entityId: invoice.id,
             entityLabel: invoice.invoiceNumber,
             action: 'create',
-            summary: `Issued invoice ${invoice.invoiceNumber} to ${customer.fullName} for ₹${invoice.grandTotal.toLocaleString('en-IN')}.`,
+            summary: `Issued invoice ${invoice.invoiceNumber} (Order/Ref ${orderRef ?? 'Nil'}) to ${currentCustomer.fullName} for ₹${invoice.grandTotal.toLocaleString('en-IN')}.`,
           }),
         };
       });
@@ -1906,10 +1978,18 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       commit((prev) => {
         const ts = nowISO();
         const nextSeq = prev.sequences.receiptSeq + 1;
-        const receiptNumber = formatDocNumber(
-          prev.settings.receiptPrefix,
-          prev.settings.financialYear,
-          nextSeq
+        const currentCustomer = prev.customers.find((c) => c.id === customer.id) ?? customer;
+        const builtReceipt = buildCustomerDocumentNumber(
+          prev,
+          currentCustomer,
+          'receipt',
+          resolveCustomerSequence(prev, currentCustomer, 'receipt') + 1
+        );
+        const receiptNumber = builtReceipt.number;
+        const nextCustomer = withCustomerSequence(
+          currentCustomer,
+          'receipt',
+          builtReceipt.sequence
         );
         const normalizedSplits: SplitPaymentPart[] =
           params.paymentMethod === 'split'
@@ -1956,9 +2036,9 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           id: createId(),
           receiptNumber,
           receiptDate: params.receiptDate,
-          customerId: customer.id,
-          customerName: customer.fullName,
-          customerCode: customer.customerCode,
+          customerId: currentCustomer.id,
+          customerName: currentCustomer.fullName,
+          customerCode: currentCustomer.customerCode,
           primaryInvoiceId: primary?.invoiceId,
           primaryInvoiceNumber: primary?.invoiceNumber,
           relatedEstimateId: params.relatedEstimateId,
@@ -1989,10 +2069,11 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ...prev,
           receipts: nextReceipts,
           invoices: nextInvoices,
+          customers: prev.customers.map((c) => (c.id === nextCustomer.id ? nextCustomer : c)),
           customerActivities: [
             {
               id: createId(),
-              customerId: customer.id,
+              customerId: currentCustomer.id,
               eventType: 'receipt_created',
               title: `Receipt ${receipt.receiptNumber}`,
               description: `Received ₹${receipt.amountReceived.toLocaleString('en-IN')} (${receipt.paymentMethod}) — Responsible: ${admin.displayName}.`,
@@ -2008,7 +2089,7 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             entityId: receipt.id,
             entityLabel: receipt.receiptNumber,
             action: 'create',
-            summary: `Receipt ${receipt.receiptNumber} of ₹${receipt.amountReceived.toLocaleString('en-IN')} from ${customer.fullName} | Responsible: ${admin.displayName} | Created by: ${activeAdmin.displayName}.`,
+            summary: `Receipt ${receipt.receiptNumber} of ₹${receipt.amountReceived.toLocaleString('en-IN')} from ${currentCustomer.fullName} | Responsible: ${admin.displayName} | Created by: ${activeAdmin.displayName}.`,
           }),
         };
       });

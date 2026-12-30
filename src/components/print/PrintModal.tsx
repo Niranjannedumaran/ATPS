@@ -496,6 +496,11 @@ export const PrintOverlays: React.FC = () => {
                           </span>
                         </div>
                         <div className="flex flex-wrap gap-x-2 gap-y-0.5 text-[8px] text-slate-500 mt-1 leading-snug">
+                          {it.customerItemRef && (
+                            <span>
+                              Ref: <strong className="font-medium text-slate-700">{it.customerItemRef}</strong>
+                            </span>
+                          )}
                           <span>
                             HUID: <strong className="font-medium text-slate-700">{nilIfBlank(it.huid)}</strong>
                           </span>

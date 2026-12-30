@@ -21,6 +21,7 @@ interface InvoiceItemLike {
   hsnCode?: string;
   quality?: string;
   huid?: string;
+  customerItemRef?: string;
   quantity?: number;
   grossWeight?: number;
   stoneWeight?: number;
@@ -514,6 +515,7 @@ export function buildPdfBuffer(
     doc.setFontSize(5.7);
     doc.setTextColor(100, 116, 139);
     const subParts = [
+      ...(it.customerItemRef ? [`Ref:${it.customerItemRef}`] : []),
       `HUID:${nilIfBlank(it.huid)}`,
       `Qty:${qtyDisplay(it.quantity)}`,
       `Wast:${Math.round(it.computed?.wastage ?? 0)}`,

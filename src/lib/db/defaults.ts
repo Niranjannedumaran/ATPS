@@ -107,6 +107,7 @@ export function createDefaultSettings(): ShopSettings {
     estimatePrefix: 'EST',
     receiptPrefix: 'RCP',
     expensePrefix: 'EXP',
+    orderPrefix: 'ORD',
     financialYear: currentFinancialYear(),
     customerPrefix: 'APTS',
     customerSeparator: '-',

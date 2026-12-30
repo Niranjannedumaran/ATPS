@@ -5,7 +5,7 @@ PostgreSQL schema (Supabase-ready in `supabase/migrations/001_initial_schema.sql
 ## Design Principles
 
 - **UUID primary keys** (`uuid` / string UUID v4) for all entities.
-- **Human-readable unique document numbers** (`#CU0001`, `EST/26-27/0001`, `INV/26-27/0001`, `RCP/26-27/0001`, `EXP/26-27/0001`).
+- **Human-readable unique document numbers**: customer codes (`APTS-01`), per-customer document numbers (`EST/APTS-01/001`, `INV/APTS-01/001`, `RCP/APTS-01/001`, `ORD/APTS-01/001`), per-customer item refs (`APTS-01-001`), product codes (`#PR0001`) and shop-level expense numbers (`EXP/26-27/0001`).
 - **Integer paise representation** for monetary totals in calculations; `numeric(14,2)` in SQL; `numeric(12,3)` for weights (grams to 0.001g precision).
 - **Transaction snapshots**: Rate, purity, HSN, tax rate, shop details, and customer billing info are snapshotted onto `estimates`, `invoices`, and their line items. Changing today's gold rate never mutates historical documents.
 - **No silent deletion of financial records**: Invoices, receipts, and payments use `status = 'cancelled'` + reason + reversal records + `audit_logs`.

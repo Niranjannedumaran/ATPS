@@ -51,6 +51,7 @@ export interface ShopSettings {
   estimatePrefix: string; // e.g., EST
   receiptPrefix: string; // e.g., RCP
   expensePrefix: string; // e.g., EXP
+  orderPrefix?: string; // e.g., ORD (per-customer Order / Ref No sequence)
   financialYear: string; // e.g., 26-27
   /** Configurable customer & per-customer item numbering rules */
   customerPrefix?: string; // e.g., APTS or CU
@@ -106,6 +107,11 @@ export type CustomerCategory =
   | 'Inactive'
   | string;
 
+export type CustomerDocumentKind = 'order' | 'estimate' | 'invoice' | 'receipt' | 'item';
+
+/** Monotonic per-customer document counters (each customer starts at 1 independently). */
+export type CustomerDocumentSequences = Record<CustomerDocumentKind, number>;
+
 export interface Customer {
   id: string;
   customerCode: string; // e.g., #CU0001
@@ -128,6 +134,8 @@ export interface Customer {
   notes?: string;
   /** Independent per-customer item reference counter (e.g., APTS-005, APTS-006) */
   itemSequence?: number;
+  /** Per-customer document counters for Order/Ref, Estimate, Invoice, Receipt and Item refs. */
+  documentSequences?: Partial<CustomerDocumentSequences>;
   archived: boolean;
   createdBy: string;
   createdAt: string;

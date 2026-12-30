@@ -264,6 +264,7 @@ export function buildInvoicePdfDoc(invoice: Invoice, settings: ShopSettings): js
     doc.setFontSize(5.9);
     doc.setTextColor(100, 116, 139);
     const subParts = [
+      ...(it.customerItemRef ? [`Ref:${it.customerItemRef}`] : []),
       `HUID:${nilIfBlank(it.huid)}`,
       `Qty:${qtyDisplay(it.quantity)}`,
       `Wast:${Math.round(it.computed.wastage)}`,

@@ -34,6 +34,7 @@ import { checkPanThreshold, INDIAN_STATES, isIntraStateSupply } from '@/lib/doma
 import { formatINR } from '@/lib/domain/money';
 import { amountToIndianWords } from '@/lib/domain/numberToWords';
 import { createId, parseNonNegative, todayISO } from '@/lib/utils';
+import { nextCustomerDocumentNumber } from '@/lib/domain/numbering';
 import type { PaymentMethod } from '@/lib/domain/payments';
 
 function newBlankItem(
@@ -91,11 +92,11 @@ export const BillingPage: React.FC = () => {
 
   const [sourceEstimateId, setSourceEstimateId] = useState<string | undefined>();
   const [sourceEstimateNumber, setSourceEstimateNumber] = useState<string | undefined>();
-  // Auto-generated order reference follows the next invoice sequence unless the operator overrides it.
-  const autoOrderRef = useMemo(
-    () => `ORD/${db.settings.financialYear}/${String(db.sequences.invoiceSeq + 1).padStart(4, '0')}`,
-    [db.settings.financialYear, db.sequences.invoiceSeq]
-  );
+  // Auto-generated Order / Ref No is unique and sequential per selected customer.
+  const autoOrderRef = useMemo(() => {
+    if (!customerId) return '';
+    return nextCustomerDocumentNumber(db, customerId, 'order')?.number ?? '';
+  }, [db, customerId]);
   const [orderRefManual, setOrderRefManual] = useState<string | null>(null);
   const orderRef = orderRefManual ?? autoOrderRef;
   // Automatically fill logged-in admin as seller & managing admin
@@ -139,7 +140,10 @@ export const BillingPage: React.FC = () => {
 
   useEffect(() => {
     if (!billingDraft) return;
-    if (billingDraft.customerId) setCustomerId(billingDraft.customerId);
+    if (billingDraft.customerId) {
+      setCustomerId(billingDraft.customerId);
+      setOrderRefManual(null);
+    }
     if (billingDraft.items.length > 0) setItems(billingDraft.items);
     if (billingDraft.invoiceDiscount) setInvoiceDiscount(billingDraft.invoiceDiscount);
     if (billingDraft.exchange) setExchange(billingDraft.exchange);
@@ -188,6 +192,7 @@ export const BillingPage: React.FC = () => {
       return;
     }
     setCustomerId(res.customer.id);
+    setOrderRefManual(null);
     setQuickCustOpen(false);
     setQcName('');
     setQcPhone('');
@@ -330,7 +335,13 @@ export const BillingPage: React.FC = () => {
             <CardBody className="space-y-3">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <Field label="Customer" required className="sm:col-span-1">
-                  <Select value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
+                  <Select
+                    value={customerId}
+                    onChange={(e) => {
+                      setCustomerId(e.target.value);
+                      setOrderRefManual(null);
+                    }}
+                  >
                     <option value="">Select customer...</option>
                     {db.customers
                       .filter((c) => !c.archived)
@@ -355,19 +366,19 @@ export const BillingPage: React.FC = () => {
                 </Field>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-line items-end">
-                <Field label="Order / Ref No (Auto-Generated)">
+                <Field label="Order / Ref No (Auto per Customer)">
                   <div className="flex gap-1.5">
                     <Input
                       value={orderRef}
                       onChange={(e) => setOrderRefManual(e.target.value)}
-                      placeholder="ORD/26-27/0001"
+                      placeholder="Select customer to auto-generate"
                       className="h-8 text-xs font-medium tabular-nums flex-1"
                     />
                     <Button
                       variant="outline"
                       size="sm"
                       onClick={() => setOrderRefManual(null)}
-                      title="Regenerate next auto Order / Ref Number"
+                      title="Regenerate next per-customer Order / Ref Number"
                     >
                       Auto
                     </Button>
@@ -472,7 +483,9 @@ export const BillingPage: React.FC = () => {
                 onRemove={() =>
                   setItems((prev) => (prev.length > 1 ? prev.filter((_, i) => i !== idx) : prev))
                 }
-                onDuplicate={() => setItems((prev) => [...prev, { ...it, id: createId() }])}
+                onDuplicate={() =>
+                  setItems((prev) => [...prev, { ...it, id: createId(), customerItemRef: undefined }])
+                }
                 onMoveUp={() => {
                   if (idx === 0) return;
                   setItems((prev) => {

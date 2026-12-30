@@ -30,6 +30,7 @@ import {
 } from '@/lib/domain/dailyRates';
 import { INDIAN_STATES, isIntraStateSupply } from '@/lib/domain/gst';
 import { formatINR } from '@/lib/domain/money';
+import { nextCustomerDocumentNumber } from '@/lib/domain/numbering';
 import { createId, formatDateIN, parseNonNegative, todayISO } from '@/lib/utils';
 import type { EstimateStatus } from '@/types/models';
 
@@ -110,6 +111,10 @@ export const EstimatesPage: React.FC = () => {
   }, [estimatePrefillProducts, clearEstimatePrefill, db.settings]);
 
   const isIntra = isIntraStateSupply(db.settings.stateCode, placeOfSupplyCode);
+  const nextEstimateNumber = useMemo(() => {
+    if (editingId || !customerId) return '';
+    return nextCustomerDocumentNumber(db, customerId, 'estimate')?.number ?? '';
+  }, [db, customerId, editingId]);
   const valuation = useMemo(
     () =>
       calculateDocumentValuation({
@@ -255,7 +260,13 @@ export const EstimatesPage: React.FC = () => {
                             setCustomerId(est.customerId);
                             setEstimateDate(todayISO());
                             setPlaceOfSupplyCode(est.placeOfSupplyCode);
-                            setItems(est.items.map(({ computed: _c, ...rest }) => ({ ...rest, id: createId() })));
+                            setItems(
+                              est.items.map(({ computed: _c, ...rest }) => ({
+                                ...rest,
+                                id: createId(),
+                                customerItemRef: undefined,
+                              }))
+                            );
                             setInvoiceDiscount(est.invoiceDiscount);
                             setNotes(est.notes ?? '');
                             setBuilderOpen(true);
@@ -286,7 +297,7 @@ export const EstimatesPage: React.FC = () => {
         maxWidth="max-w-5xl"
       >
         <form onSubmit={handleSave} className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
             <Field label="Customer" required className="sm:col-span-2">
               <Select required value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
                 <option value="">Select customer...</option>
@@ -299,6 +310,13 @@ export const EstimatesPage: React.FC = () => {
                   ))}
               </Select>
             </Field>
+            {!editingId && nextEstimateNumber && (
+              <Field label="Next Estimate No (per customer)">
+                <div className="h-9 px-3 rounded-lg border border-line bg-subtle flex items-center text-xs font-semibold tabular-nums text-ink">
+                  {nextEstimateNumber}
+                </div>
+              </Field>
+            )}
             <Field label="Estimate Date">
               <Input type="date" value={estimateDate} onChange={(e) => setEstimateDate(e.target.value)} />
             </Field>
@@ -343,7 +361,9 @@ export const EstimatesPage: React.FC = () => {
                 dailyRates={effectiveRates}
                 onChange={(u) => setItems((prev) => prev.map((x, i) => (i === idx ? u : x)))}
                 onRemove={() => setItems((prev) => prev.filter((_, i) => i !== idx))}
-                onDuplicate={() => setItems((prev) => [...prev, { ...it, id: createId() }])}
+                onDuplicate={() =>
+                  setItems((prev) => [...prev, { ...it, id: createId(), customerItemRef: undefined }])
+                }
                 onMoveUp={() => {
                   if (idx === 0) return;
                   setItems((prev) => {

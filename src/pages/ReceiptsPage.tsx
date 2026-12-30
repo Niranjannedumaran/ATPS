@@ -17,6 +17,7 @@ import {
 import { formatINR } from '@/lib/domain/money';
 import { getEffectiveDailyRates } from '@/lib/domain/dailyRates';
 import { formatDateIN, parseNonNegative, todayISO } from '@/lib/utils';
+import { nextCustomerDocumentNumber } from '@/lib/domain/numbering';
 import type { PaymentMethod, SplitPaymentPart } from '@/lib/domain/payments';
 
 export const ReceiptsPage: React.FC = () => {
@@ -64,6 +65,10 @@ export const ReceiptsPage: React.FC = () => {
     () => getEffectiveDailyRates(db.settings, today),
     [db.settings, today]
   );
+  const nextReceiptNumber = useMemo(() => {
+    if (!customerId) return '';
+    return nextCustomerDocumentNumber(db, customerId, 'receipt')?.number ?? '';
+  }, [db, customerId]);
 
   const query = (localSearch || globalSearch).trim().toLowerCase();
   const filtered = useMemo(() => {
@@ -314,7 +319,7 @@ export const ReceiptsPage: React.FC = () => {
             </Field>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <Field label="Customer" required>
               <Select
                 required
@@ -332,6 +337,13 @@ export const ReceiptsPage: React.FC = () => {
                 ))}
               </Select>
             </Field>
+            {nextReceiptNumber && (
+              <Field label="Next Receipt No (per customer)">
+                <div className="h-9 px-3 rounded-lg border border-line bg-subtle flex items-center text-xs font-semibold tabular-nums text-ink">
+                  {nextReceiptNumber}
+                </div>
+              </Field>
+            )}
             <Field label="Receipt Date">
               <Input type="date" value={receiptDate} onChange={(e) => setReceiptDate(e.target.value)} />
             </Field>

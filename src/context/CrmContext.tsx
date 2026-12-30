@@ -1120,6 +1120,12 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     (params) => {
       const prod = dbRef.current.products.find((p) => p.id === params.productId);
       if (!prod) return { ok: false, error: 'Product not found.' };
+      if (!Number.isFinite(params.quantityDelta) || !Number.isFinite(params.weightDelta)) {
+        return { ok: false, error: 'Quantity and weight adjustments must be valid numbers.' };
+      }
+      if (params.quantityDelta === 0 && params.weightDelta === 0) {
+        return { ok: false, error: 'Enter a quantity or weight adjustment.' };
+      }
       commit((prev) => {
         const ts = nowISO();
         const mov: InventoryMovement = {

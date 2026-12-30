@@ -30,7 +30,7 @@ import {
 } from '@/lib/domain/dailyRates';
 import { INDIAN_STATES, isIntraStateSupply } from '@/lib/domain/gst';
 import { formatINR } from '@/lib/domain/money';
-import { createId, formatDateIN, todayISO } from '@/lib/utils';
+import { createId, formatDateIN, parseNonNegative, todayISO } from '@/lib/utils';
 import type { EstimateStatus } from '@/types/models';
 
 function createBlankItem(
@@ -44,7 +44,7 @@ function createBlankItem(
     metalType,
     quality: '',
     hsnCode: '7113',
-    quantity: 1,
+    quantity: 0,
     grossWeight: 0,
     stoneWeight: 0,
     ratePerGram: rates ? rateForMetal(metalType, rates) : 0,
@@ -321,7 +321,8 @@ export const EstimatesPage: React.FC = () => {
                 type="number"
                 min="0"
                 value={invoiceDiscount || ''}
-                onChange={(e) => setInvoiceDiscount(Number(e.target.value))}
+                onChange={(e) => setInvoiceDiscount(parseNonNegative(e.target.value))}
+                placeholder="0"
               />
             </Field>
             <Field label="Notes">

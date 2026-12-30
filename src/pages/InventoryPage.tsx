@@ -168,12 +168,12 @@ export const InventoryPage: React.FC = () => {
             <Field label="Quantity Delta">
               <Input
                 type="number"
-                required
                 placeholder="0"
                 value={quantityDelta === 0 ? '' : quantityDelta}
-                onChange={(e) =>
-                  setQuantityDelta(e.target.value === '' ? 0 : Number(e.target.value))
-                }
+                onChange={(e) => {
+                  const n = Number(e.target.value);
+                  setQuantityDelta(e.target.value === '' || !Number.isFinite(n) ? 0 : n);
+                }}
               />
             </Field>
             <Field label="Weight Delta (g)">
@@ -182,9 +182,10 @@ export const InventoryPage: React.FC = () => {
                 step="0.001"
                 placeholder="0"
                 value={weightDelta === 0 ? '' : weightDelta}
-                onChange={(e) =>
-                  setWeightDelta(e.target.value === '' ? 0 : Number(e.target.value))
-                }
+                onChange={(e) => {
+                  const n = Number(e.target.value);
+                  setWeightDelta(e.target.value === '' || !Number.isFinite(n) ? 0 : n);
+                }}
               />
             </Field>
           </div>

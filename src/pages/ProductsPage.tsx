@@ -19,6 +19,7 @@ import { ALL_PURITY_PRESETS, COIN_WEIGHT_PRESETS } from '@/lib/domain/purity';
 import type { MetalType } from '@/lib/domain/valuation';
 import type { Product } from '@/types/models';
 import { formatINR } from '@/lib/domain/money';
+import { parseNonNegative } from '@/lib/utils';
 
 const PRODUCT_TYPES = ['Normal', 'GOD', 'Casting', 'Antique', 'Stone', 'Stud', 'Coin', 'Custom'];
 
@@ -352,7 +353,7 @@ export const ProductsPage: React.FC = () => {
                 onChange={(e) =>
                   setForm((f) => ({
                     ...f,
-                    purityPercent: e.target.value === '' ? 0 : Number(e.target.value),
+                    purityPercent: parseNonNegative(e.target.value),
                   }))
                 }
               />
@@ -380,7 +381,7 @@ export const ProductsPage: React.FC = () => {
                 onChange={(e) =>
                   setForm((f) => ({
                     ...f,
-                    defaultGrossWeight: e.target.value === '' ? 0 : Number(e.target.value),
+                    defaultGrossWeight: parseNonNegative(e.target.value),
                   }))
                 }
               />
@@ -407,7 +408,7 @@ export const ProductsPage: React.FC = () => {
                 onChange={(e) =>
                   setForm((f) => ({
                     ...f,
-                    defaultStoneWeight: e.target.value === '' ? 0 : Number(e.target.value),
+                    defaultStoneWeight: parseNonNegative(e.target.value),
                   }))
                 }
               />
@@ -424,7 +425,7 @@ export const ProductsPage: React.FC = () => {
                 onChange={(e) =>
                   setForm((f) => ({
                     ...f,
-                    stockQuantity: e.target.value === '' ? 0 : Number(e.target.value),
+                    stockQuantity: parseNonNegative(e.target.value),
                   }))
                 }
                 disabled={Boolean(editing)}
@@ -443,22 +444,38 @@ export const ProductsPage: React.FC = () => {
                 onChange={(e) =>
                   setForm((f) => ({
                     ...f,
-                    unitCost: e.target.value === '' ? 0 : Number(e.target.value),
+                    unitCost: parseNonNegative(e.target.value),
                   }))
                 }
               />
             </Field>
             <Field label="Supplier">
               <Input
+                list="product-supplier-suggestions"
                 value={form.supplier}
                 onChange={(e) => setForm((f) => ({ ...f, supplier: e.target.value }))}
               />
+              <datalist id="product-supplier-suggestions">
+                {Array.from(new Set(db.products.map((p) => (p.supplier ?? '').trim()).filter(Boolean))).map(
+                  (s) => (
+                    <option key={s} value={s} />
+                  )
+                )}
+              </datalist>
             </Field>
             <Field label="Counter / Location">
               <Input
+                list="product-location-suggestions"
                 value={form.location}
                 onChange={(e) => setForm((f) => ({ ...f, location: e.target.value }))}
               />
+              <datalist id="product-location-suggestions">
+                {Array.from(new Set(db.products.map((p) => (p.location ?? '').trim()).filter(Boolean))).map(
+                  (loc) => (
+                    <option key={loc} value={loc} />
+                  )
+                )}
+              </datalist>
             </Field>
           </div>
           <details className="rounded-lg border border-line bg-subtle/30 p-3">
@@ -510,7 +527,7 @@ export const ProductsPage: React.FC = () => {
                   placeholder="0"
                   value={form.caratWeight === 0 ? '' : form.caratWeight}
                   onChange={(e) =>
-                    setForm((f) => ({ ...f, caratWeight: e.target.value === '' ? 0 : Number(e.target.value) }))
+                    setForm((f) => ({ ...f, caratWeight: parseNonNegative(e.target.value) }))
                   }
                 />
               </Field>

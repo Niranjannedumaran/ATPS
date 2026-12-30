@@ -33,7 +33,7 @@ import {
 import { checkPanThreshold, INDIAN_STATES, isIntraStateSupply } from '@/lib/domain/gst';
 import { formatINR } from '@/lib/domain/money';
 import { amountToIndianWords } from '@/lib/domain/numberToWords';
-import { createId, todayISO } from '@/lib/utils';
+import { createId, parseNonNegative, todayISO } from '@/lib/utils';
 import type { PaymentMethod } from '@/lib/domain/payments';
 
 function newBlankItem(
@@ -47,7 +47,7 @@ function newBlankItem(
     metalType,
     quality: '',
     hsnCode: '7113',
-    quantity: 1,
+    quantity: 0,
     grossWeight: 0,
     stoneWeight: 0,
     ratePerGram: rates ? rateForMetal(metalType, rates) : 0,
@@ -375,11 +375,23 @@ export const BillingPage: React.FC = () => {
                 </Field>
                 <Field label="Salesperson (Optional)">
                   <Input
+                    list="salesperson-suggestions"
                     value={salespersonName}
                     onChange={(e) => setSalespersonName(e.target.value)}
                     placeholder="e.g., Rishi / Father"
                     className="h-8 text-xs"
                   />
+                  <datalist id="salesperson-suggestions">
+                    {Array.from(
+                      new Set(
+                        db.invoices
+                          .map((inv) => (inv.salespersonName ?? '').trim())
+                          .filter(Boolean)
+                      )
+                    ).map((name) => (
+                      <option key={name} value={name} />
+                    ))}
+                  </datalist>
                 </Field>
                 <label className="flex items-center gap-2 text-xs text-ink-secondary h-8 cursor-pointer">
                   <input
@@ -506,7 +518,9 @@ export const BillingPage: React.FC = () => {
                     step="0.001"
                     min="0"
                     value={exchange.grossWeight || ''}
-                    onChange={(e) => setExchange((ex) => ({ ...ex, grossWeight: Number(e.target.value) }))}
+                    onChange={(e) =>
+                      setExchange((ex) => ({ ...ex, grossWeight: parseNonNegative(e.target.value) }))
+                    }
                   />
                 </Field>
                 <Field label="Touch %">
@@ -515,8 +529,11 @@ export const BillingPage: React.FC = () => {
                     step="0.1"
                     min="0"
                     max="100"
-                    value={exchange.touchPercent}
-                    onChange={(e) => setExchange((ex) => ({ ...ex, touchPercent: Number(e.target.value) }))}
+                    value={exchange.touchPercent || ''}
+                    onChange={(e) =>
+                      setExchange((ex) => ({ ...ex, touchPercent: parseNonNegative(e.target.value) }))
+                    }
+                    placeholder="0"
                   />
                 </Field>
                 <Field label="Rate / g (₹)">
@@ -524,7 +541,9 @@ export const BillingPage: React.FC = () => {
                     type="number"
                     min="0"
                     value={exchange.ratePerGram || ''}
-                    onChange={(e) => setExchange((ex) => ({ ...ex, ratePerGram: Number(e.target.value) }))}
+                    onChange={(e) =>
+                      setExchange((ex) => ({ ...ex, ratePerGram: parseNonNegative(e.target.value) }))
+                    }
                   />
                 </Field>
                 <Field label="Deduction (₹)">
@@ -532,7 +551,9 @@ export const BillingPage: React.FC = () => {
                     type="number"
                     min="0"
                     value={exchange.deductionAmount || ''}
-                    onChange={(e) => setExchange((ex) => ({ ...ex, deductionAmount: Number(e.target.value) }))}
+                    onChange={(e) =>
+                      setExchange((ex) => ({ ...ex, deductionAmount: parseNonNegative(e.target.value) }))
+                    }
                   />
                 </Field>
                 <Field label="Tax Treatment">
@@ -557,7 +578,8 @@ export const BillingPage: React.FC = () => {
                   type="number"
                   min="0"
                   value={invoiceDiscount || ''}
-                  onChange={(e) => setInvoiceDiscount(Number(e.target.value))}
+                  onChange={(e) => setInvoiceDiscount(parseNonNegative(e.target.value))}
+                  placeholder="0"
                 />
               </Field>
               <Field label="Invoice Notes / Remarks">
@@ -722,7 +744,8 @@ export const BillingPage: React.FC = () => {
                       min="0"
                       step="0.01"
                       value={paidNow || ''}
-                      onChange={(e) => setPaidNow(Number(e.target.value))}
+                      onChange={(e) => setPaidNow(parseNonNegative(e.target.value))}
+                      placeholder="0"
                       className="tabular-nums font-semibold"
                     />
                   </Field>

@@ -21,7 +21,7 @@ import {
   validateBackupJson,
   type BackupValidationResult,
 } from '@/lib/domain/backup';
-import { downloadFile } from '@/lib/utils';
+import { downloadFile, parseNonNegative } from '@/lib/utils';
 import { DailyRatesCard } from '@/components/rates/DailyRatesCard';
 
 export const SettingsPage: React.FC = () => {
@@ -68,7 +68,15 @@ export const SettingsPage: React.FC = () => {
       dailyRateDate: _dailyRateDate,
       ...settingsWithoutDailyRates
     } = form;
-    updateSettings(settingsWithoutDailyRates);
+    updateSettings({
+      ...settingsWithoutDailyRates,
+      customerPadding: Math.min(6, Math.max(1, Math.round(Number(form.customerPadding) || 2))),
+      customerItemPadding: Math.min(
+        6,
+        Math.max(1, Math.round(Number(form.customerItemPadding) || 3))
+      ),
+      qrExpiryDays: Math.min(3650, Math.max(1, Math.round(Number(form.qrExpiryDays) || 365))),
+    });
     toast.success('Shop profile, GST, and numbering settings saved.');
   };
 
@@ -230,8 +238,13 @@ export const SettingsPage: React.FC = () => {
                 <Input
                   type="number"
                   step="0.1"
-                  value={form.defaultGstRate}
-                  onChange={(e) => setForm((f) => ({ ...f, defaultGstRate: Number(e.target.value) }))}
+                  min={0}
+                  max={100}
+                  placeholder="0"
+                  value={form.defaultGstRate === 0 ? '' : form.defaultGstRate}
+                  onChange={(e) =>
+                    setForm((f) => ({ ...f, defaultGstRate: parseNonNegative(e.target.value) }))
+                  }
                 />
               </Field>
             </div>
@@ -239,8 +252,15 @@ export const SettingsPage: React.FC = () => {
               <Field label="PAN Reminder Threshold (₹)">
                 <Input
                   type="number"
-                  value={form.panThresholdRupees}
-                  onChange={(e) => setForm((f) => ({ ...f, panThresholdRupees: Number(e.target.value) }))}
+                  min={0}
+                  placeholder="0"
+                  value={form.panThresholdRupees === 0 ? '' : form.panThresholdRupees}
+                  onChange={(e) =>
+                    setForm((f) => ({
+                      ...f,
+                      panThresholdRupees: parseNonNegative(e.target.value),
+                    }))
+                  }
                 />
               </Field>
               <Field label="Default Old Gold Exchange Tax Treatment">
@@ -271,10 +291,13 @@ export const SettingsPage: React.FC = () => {
               <Field label="Cust. Padding" hint="e.g., 2 → APTS-01">
                 <Input
                   type="number"
-                  min={1}
+                  min={0}
                   max={6}
-                  value={form.customerPadding ?? 2}
-                  onChange={(e) => setForm((f) => ({ ...f, customerPadding: Number(e.target.value) }))}
+                  placeholder="2"
+                  value={form.customerPadding || ''}
+                  onChange={(e) =>
+                    setForm((f) => ({ ...f, customerPadding: parseNonNegative(e.target.value) }))
+                  }
                 />
               </Field>
               <Field label="Item Ref Prefix">
@@ -286,10 +309,16 @@ export const SettingsPage: React.FC = () => {
               <Field label="Item Padding" hint="e.g., 3 → APTS-005">
                 <Input
                   type="number"
-                  min={1}
+                  min={0}
                   max={6}
-                  value={form.customerItemPadding ?? 3}
-                  onChange={(e) => setForm((f) => ({ ...f, customerItemPadding: Number(e.target.value) }))}
+                  placeholder="3"
+                  value={form.customerItemPadding || ''}
+                  onChange={(e) =>
+                    setForm((f) => ({
+                      ...f,
+                      customerItemPadding: parseNonNegative(e.target.value),
+                    }))
+                  }
                 />
               </Field>
             </div>
@@ -376,11 +405,12 @@ export const SettingsPage: React.FC = () => {
                 <Field label="Digital QR Token Expiry (Days)">
                   <Input
                     type="number"
-                    min={1}
+                    min={0}
                     max={3650}
-                    value={form.qrExpiryDays ?? 365}
+                    placeholder="365"
+                    value={form.qrExpiryDays || ''}
                     onChange={(e) =>
-                      setForm((f) => ({ ...f, qrExpiryDays: e.target.value === '' ? 365 : Number(e.target.value) }))
+                      setForm((f) => ({ ...f, qrExpiryDays: parseNonNegative(e.target.value) }))
                     }
                   />
                 </Field>

@@ -1,12 +1,19 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Trash2, Copy, ArrowUp, ArrowDown } from 'lucide-react';
 import type { MetalType, LabourMode, ValuationItemInput, WastageMode } from '@/lib/domain/valuation';
 import { calculateLineItem } from '@/lib/domain/valuation';
 import { formatINR } from '@/lib/domain/money';
 import { ALL_PURITY_PRESETS, preservePurityInput } from '@/lib/domain/purity';
 import { rateForMetal, type EffectiveDailyRates } from '@/lib/domain/dailyRates';
+import {
+  STANDARD_HSN_SUGGESTIONS,
+  uniqueOptionValues,
+  type SuggestionOption,
+} from '@/lib/domain/suggestions';
+import { parseNonNegative } from '@/lib/utils';
 import type { MetalRate, Product } from '@/types/models';
 import { Field, Input, Select } from '@/components/ui/Primitives';
+import { SuggestInput } from '@/components/ui/SuggestInput';
 
 interface LineItemEditorProps {
   item: ValuationItemInput;
@@ -23,8 +30,6 @@ interface LineItemEditorProps {
   onMoveUp: () => void;
   onMoveDown: () => void;
 }
-
-const QUALITY_SUGGESTIONS = ALL_PURITY_PRESETS.map((p) => p.label);
 
 const WASTAGE_HINTS: Record<WastageMode, string> = {
   flat: 'Flat ₹ amount.',
@@ -103,6 +108,76 @@ export const LineItemEditor: React.FC<LineItemEditorProps> = ({
     if (!r) return;
     patch({ ratePerGram: r.ratePerGram, quality: r.qualityLabel, purityPercent: r.purityPercent, metalType: r.metalType });
   };
+
+  // Contextual recommendations while typing (product catalogue & saved values)
+  const productSuggestions = useMemo<SuggestionOption[]>(
+    () =>
+      products.map((p) => ({
+        value: p.name,
+        label: p.name,
+        hint: [
+          p.productCode,
+          p.category,
+          `${p.metalType}${p.quality ? ` · ${p.quality}` : ''}`,
+          p.huid ? `HUID ${p.huid}` : '',
+        ]
+          .filter(Boolean)
+          .join(' · '),
+        id: p.id,
+        kind: 'product',
+      })),
+    [products]
+  );
+
+  const qualitySuggestions = useMemo<SuggestionOption[]>(() => {
+    const saved = metalRates
+      .filter((r) => r.metalType === item.metalType)
+      .map<SuggestionOption>((r) => ({
+        value: r.qualityLabel,
+        label: r.qualityLabel,
+        hint: `Saved rate · ${formatINR(r.ratePerGram)}/g`,
+        id: r.id,
+        kind: 'rate',
+      }));
+    const presets = ALL_PURITY_PRESETS.filter(
+      (p) =>
+        p.metal === item.metalType ||
+        (item.metalType !== 'gold' && item.metalType !== 'silver' && item.metalType !== 'platinum')
+    ).map<SuggestionOption>((p) => ({
+      value: p.label,
+      label: p.label,
+      hint: `Purity preset${p.nominalPercent ? ` · ${p.nominalPercent}%` : ''}`,
+      id: p.format,
+      kind: 'purity',
+    }));
+    return [...saved, ...presets];
+  }, [item.metalType, metalRates]);
+
+  const hsnSuggestions = useMemo<SuggestionOption[]>(() => {
+    const fromProducts = uniqueOptionValues(products.map((p) => p.hsnCode)).map<SuggestionOption>(
+      (v) => ({
+        value: v,
+        label: v,
+        hint: products.find((p) => (p.hsnCode ?? '').trim() === v)?.name ?? 'Product HSN',
+        kind: 'hsn',
+      })
+    );
+    return [...fromProducts, ...STANDARD_HSN_SUGGESTIONS];
+  }, [products]);
+
+  const huidSuggestions = useMemo<SuggestionOption[]>(
+    () =>
+      products
+        .filter((p) => (p.huid ?? '').trim().length > 0)
+        .map((p) => ({
+          value: (p.huid ?? '').trim().toUpperCase(),
+          label: (p.huid ?? '').trim().toUpperCase(),
+          hint: `${p.productCode} · ${p.name}${p.quality ? ` · ${p.quality}` : ''}`,
+          id: p.id,
+          kind: 'product',
+        })),
+    [products]
+  );
 
   return (
     <div className="rounded-xl border border-line bg-surface p-5 space-y-4">
@@ -190,11 +265,21 @@ export const LineItemEditor: React.FC<LineItemEditorProps> = ({
       {/* Identity & Metal */}
       <div className="grid grid-cols-2 sm:grid-cols-6 gap-2.5">
         <Field label="Description" required className="col-span-2">
-          <Input
+          <SuggestInput
             value={item.description}
-            onChange={(e) => patch({ description: e.target.value })}
-            placeholder="e.g., G_Chain_M"
+            onChange={(value) => patch({ description: value })}
+            onSelect={(option) => {
+              if (option.kind === 'product' && option.id) {
+                handleSelectProduct(option.id);
+              } else {
+                patch({ description: option.value });
+              }
+            }}
+            suggestions={productSuggestions}
+            placeholder="Search catalogue or type item name..."
             className="h-8 text-xs"
+            emptyText="No catalogue match — type freely"
+            ariaLabel="Item description with product suggestions"
           />
         </Field>
         <Field label="Metal">
@@ -219,44 +304,71 @@ export const LineItemEditor: React.FC<LineItemEditorProps> = ({
               : 'Rate/g is for this stated quality (purity is not applied again).'
           }
         >
-          <Input
-            list={`quality-list-${item.id}`}
+          <SuggestInput
             value={item.quality}
-            onChange={(e) => {
-              const info = preservePurityInput(e.target.value);
+            onChange={(raw) => {
+              const info = preservePurityInput(raw);
               patch({ quality: info.rawValue, purityFormat: info.format });
             }}
+            onSelect={(option) => {
+              if (option.kind === 'rate' && option.id) {
+                applySavedRate(option.id);
+                return;
+              }
+              const info = preservePurityInput(option.value);
+              const preset = ALL_PURITY_PRESETS.find(
+                (p) => p.label === option.value || p.rawValue === option.value
+              );
+              patch({
+                quality: info.rawValue,
+                purityFormat: preset?.format ?? info.format,
+                ...(preset?.nominalPercent !== undefined
+                  ? { purityPercent: preset.nominalPercent }
+                  : {}),
+              });
+            }}
+            suggestions={qualitySuggestions}
             placeholder="e.g., 22K / 916 or 906"
             className="h-8 text-xs"
+            maxSuggestions={7}
+            emptyText="Custom purity — kept verbatim"
+            ariaLabel="Quality or purity with suggestions"
           />
-          <datalist id={`quality-list-${item.id}`}>
-            {QUALITY_SUGGESTIONS.map((q) => (
-              <option key={q} value={q} />
-            ))}
-          </datalist>
         </Field>
         <Field label="HSN (GST Code)">
-          <Input
+          <SuggestInput
             value={item.hsnCode}
-            onChange={(e) => patch({ hsnCode: e.target.value })}
+            onChange={(value) => patch({ hsnCode: value })}
+            onSelect={(option) => patch({ hsnCode: option.value })}
+            suggestions={hsnSuggestions}
+            placeholder="e.g., 7113"
             className="h-8 text-xs"
+            maxSuggestions={6}
+            ariaLabel="HSN code with suggestions"
           />
         </Field>
         <Field label="HUID (Hallmark ID) / Qty">
           <div className="flex gap-1.5">
-            <Input
+            <SuggestInput
               value={item.huid ?? ''}
-              onChange={(e) => patch({ huid: e.target.value.toUpperCase() })}
+              onChange={(value) => patch({ huid: value.toUpperCase() })}
+              onSelect={(option) => patch({ huid: option.value.toUpperCase() })}
+              suggestions={huidSuggestions}
               placeholder="HUID"
-              className="h-8 text-xs flex-1"
+              className="h-8 text-xs"
+              wrapperClassName="flex-1 min-w-0"
+              maxSuggestions={6}
+              ariaLabel="Hallmark ID with suggestions"
             />
             <Input
               type="number"
-              min={1}
-              value={item.quantity}
-              onChange={(e) => patch({ quantity: Math.max(1, Number(e.target.value)) })}
+              min={0}
+              step={1}
+              value={item.quantity || ''}
+              onChange={(e) => patch({ quantity: parseNonNegative(e.target.value) })}
+              placeholder="Nil"
               className="h-8 text-xs w-14 tabular-nums"
-              title="Quantity"
+              title="Quantity (optional — leave blank for Nil)"
             />
           </div>
         </Field>
@@ -406,9 +518,11 @@ export const LineItemEditor: React.FC<LineItemEditorProps> = ({
             <Input
               type="number"
               min="0"
+              max="100"
               step="0.1"
-              value={item.gstRatePercent}
-              onChange={(e) => patch({ gstRatePercent: Number(e.target.value) })}
+              value={item.gstRatePercent || ''}
+              onChange={(e) => patch({ gstRatePercent: parseNonNegative(e.target.value) })}
+              placeholder="0"
               className="h-8 text-xs tabular-nums w-16"
             />
             <button
@@ -448,8 +562,9 @@ export const LineItemEditor: React.FC<LineItemEditorProps> = ({
                 type="number"
                 min="0"
                 step="0.01"
-                value={item.manualCombinedOverride ?? 0}
-                onChange={(e) => patch({ manualCombinedOverride: Number(e.target.value) })}
+                value={item.manualCombinedOverride || ''}
+                onChange={(e) => patch({ manualCombinedOverride: parseNonNegative(e.target.value) })}
+                placeholder="0"
                 className="h-7 w-28 text-xs tabular-nums"
               />
               <span className="text-[11px] text-warning tabular-nums">

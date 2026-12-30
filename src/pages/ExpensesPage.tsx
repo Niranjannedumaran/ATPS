@@ -17,7 +17,7 @@ import {
 } from '@/components/ui/Primitives';
 import { DEFAULT_EXPENSE_CATEGORIES } from '@/lib/db/defaults';
 import { formatINR } from '@/lib/domain/money';
-import { formatDateIN, todayISO } from '@/lib/utils';
+import { formatDateIN, parseNonNegative, todayISO } from '@/lib/utils';
 import type { ExpenseCategory } from '@/types/models';
 import type { PaymentMethod } from '@/lib/domain/payments';
 
@@ -161,10 +161,11 @@ export const ExpensesPage: React.FC = () => {
               <Input
                 required
                 type="number"
-                min="1"
+                min="0"
                 step="0.01"
                 value={amount || ''}
-                onChange={(e) => setAmount(Number(e.target.value))}
+                onChange={(e) => setAmount(parseNonNegative(e.target.value))}
+                placeholder="0"
               />
             </Field>
             <Field label="Payment Method">
@@ -178,7 +179,20 @@ export const ExpensesPage: React.FC = () => {
             </Field>
           </div>
           <Field label="Description" required>
-            <Input required value={description} onChange={(e) => setDescription(e.target.value)} />
+            <Input
+              required
+              list="expense-description-suggestions"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="e.g., Monthly shop rent"
+            />
+            <datalist id="expense-description-suggestions">
+              {Array.from(new Set(db.expenses.map((ex) => ex.description).filter(Boolean))).map(
+                (d) => (
+                  <option key={d} value={d} />
+                )
+              )}
+            </datalist>
           </Field>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Field label="Vendor (Optional)">

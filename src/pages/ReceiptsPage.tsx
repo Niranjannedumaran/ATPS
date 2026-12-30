@@ -16,7 +16,7 @@ import {
 } from '@/components/ui/Primitives';
 import { formatINR } from '@/lib/domain/money';
 import { getEffectiveDailyRates } from '@/lib/domain/dailyRates';
-import { formatDateIN, todayISO } from '@/lib/utils';
+import { formatDateIN, parseNonNegative, todayISO } from '@/lib/utils';
 import type { PaymentMethod, SplitPaymentPart } from '@/lib/domain/payments';
 
 export const ReceiptsPage: React.FC = () => {
@@ -356,10 +356,11 @@ export const ReceiptsPage: React.FC = () => {
               <Input
                 required
                 type="number"
-                min="1"
+                min="0"
                 step="0.01"
                 value={amountReceived || ''}
-                onChange={(e) => setAmountReceived(Number(e.target.value))}
+                onChange={(e) => setAmountReceived(parseNonNegative(e.target.value))}
+                placeholder="0"
                 className="font-semibold tabular-nums"
               />
             </Field>
@@ -426,7 +427,9 @@ export const ReceiptsPage: React.FC = () => {
                     value={part.amount || ''}
                     onChange={(e) =>
                       setSplitParts((prev) =>
-                        prev.map((x, i) => (i === idx ? { ...x, amount: Number(e.target.value) } : x))
+                        prev.map((x, i) =>
+                          i === idx ? { ...x, amount: parseNonNegative(e.target.value) } : x
+                        )
                       )
                     }
                     className="h-8 text-xs tabular-nums flex-1"

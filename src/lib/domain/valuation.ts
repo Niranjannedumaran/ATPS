@@ -203,7 +203,6 @@ export function calculateLineItem(
   isIntraState: boolean
 ): ValuationItemResult {
   const { netWeight, error: weightError } = validateWeights(item.grossWeight, item.stoneWeight);
-  const qty = Math.max(1, Number.isFinite(item.quantity) ? item.quantity : 1);
   const ratePaise = Math.max(0, toPaise(item.ratePerGram));
 
   // Net weight is entered as total line weight (matching APTS legacy invoice: total Grs.Wt / Stone.Wt / Net.Wt per line).
@@ -297,8 +296,6 @@ export function calculateLineItem(
     igstPaise = totalTaxPaise;
   }
 
-  void qty; // Retained for catalogue & invoice count
-
   return {
     netWeight,
     wastageWeight,
@@ -365,8 +362,9 @@ export function calculateDocumentValuation(params: {
     if (!Number.isFinite(item.grossWeight) || !Number.isFinite(item.stoneWeight)) {
       validationErrors.push(`${label}: Weights must be valid numbers.`);
     }
-    if (!Number.isFinite(item.quantity) || item.quantity < 1) {
-      validationErrors.push(`${label}: Quantity must be at least 1.`);
+    // Quantity is optional: blank / 0 means "not mentioned" and prints as Nil.
+    if (!Number.isFinite(item.quantity) || item.quantity < 0) {
+      validationErrors.push(`${label}: Quantity cannot be negative.`);
     }
     if (!Number.isFinite(item.ratePerGram) || item.ratePerGram < 0) {
       validationErrors.push(`${label}: Rate per gram must be a valid non-negative number.`);

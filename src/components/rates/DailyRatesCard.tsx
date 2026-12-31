@@ -75,7 +75,7 @@ export const DailyRatesCard: React.FC<DailyRatesCardProps> = ({ compact = false 
   };
 
   return (
-    <Card className="border-gold/25 bg-gold-soft/40">
+    <Card className={compact ? '@container/daily border-gold/25 bg-gold-soft/40' : 'border-gold/25 bg-gold-soft/40'}>
       <CardBody className={compact ? 'p-3.5 space-y-2.5' : 'p-4 space-y-3'}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -106,9 +106,13 @@ export const DailyRatesCard: React.FC<DailyRatesCardProps> = ({ compact = false 
 
         <form
           onSubmit={handleSave}
-          className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2.5 items-end"
+          className={
+            compact
+              ? 'grid grid-cols-2 @md/daily:grid-cols-[1fr_1fr_auto] gap-2 items-end'
+              : 'grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2.5 items-end'
+          }
         >
-          <Field label="Gold Rate (₹ per gram)">
+          <Field label={compact ? 'Gold Rate (₹/g)' : 'Gold Rate (₹ per gram)'}>
             <Input
               type="number"
               min="0"
@@ -120,7 +124,7 @@ export const DailyRatesCard: React.FC<DailyRatesCardProps> = ({ compact = false 
               className={compact ? 'h-8 text-xs tabular-nums font-medium' : 'tabular-nums font-medium'}
             />
           </Field>
-          <Field label="Silver Rate (₹ per gram)">
+          <Field label={compact ? 'Silver Rate (₹/g)' : 'Silver Rate (₹ per gram)'}>
             <Input
               type="number"
               min="0"
@@ -132,7 +136,7 @@ export const DailyRatesCard: React.FC<DailyRatesCardProps> = ({ compact = false 
               className={compact ? 'h-8 text-xs tabular-nums font-medium' : 'tabular-nums font-medium'}
             />
           </Field>
-          <div className="flex items-center gap-2">
+          <div className={compact ? 'flex items-center gap-2 col-span-2 @md/daily:col-span-1' : 'flex items-center gap-2'}>
             <Button
               variant="gold"
               size="sm"

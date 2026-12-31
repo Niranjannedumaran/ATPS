@@ -93,7 +93,9 @@ html.dark {
     font-family: var(--font-sans);
     background-color: var(--bg-canvas);
     color: var(--text-primary);
-    overflow-x: hidden;
+    /* `clip` prevents horizontal overflow WITHOUT creating a scroll container
+       (overflow-x: hidden forces overflow-y: auto on body and breaks sticky). */
+    overflow-x: clip;
   }
 
   * {

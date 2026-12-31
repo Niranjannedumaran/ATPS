@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Plus, UserPlus, AlertTriangle, CheckCircle2, RefreshCw, PackageOpen } from 'lucide-react';
+import { Plus, UserPlus, AlertTriangle, CheckCircle2, RefreshCw, PackageOpen, ChevronDown } from 'lucide-react';
 import { useCrm } from '@/context/CrmContext';
 import { useToast } from '@/context/ToastContext';
 import {
@@ -141,6 +141,9 @@ export const BillingPage: React.FC = () => {
   const [payMethod, setPayMethod] = useState<PaymentMethod>('cash');
   const [payRef, setPayRef] = useState('');
   const [responsibleAdminId, setResponsibleAdminId] = useState(() => activeAdmin?.id || '');
+
+  // Mobile compact sticky total bar breakdown toggle
+  const [mobileSummaryOpen, setMobileSummaryOpen] = useState(false);
 
   // Quick-Add Customer Modal
   const [quickCustOpen, setQuickCustOpen] = useState(false);
@@ -383,11 +386,269 @@ export const BillingPage: React.FC = () => {
     resetForm();
   };
 
+  const hasTaxableValue = valuation.taxableSubtotal > 0;
+  const gstExcludedConfirmed = hasTaxableValue && valuation.totalTax <= 0;
+  const summaryBadgeTone: 'neutral' | 'gold' | 'success' = !hasTaxableValue
+    ? 'neutral'
+    : valuation.totalTax > 0
+    ? 'gold'
+    : 'success';
+  const summaryBadgeText = !hasTaxableValue
+    ? 'No Taxable Items'
+    : valuation.totalTax > 0
+    ? isIntra
+      ? 'CGST + SGST'
+      : 'IGST'
+    : 'GST Excluded';
+
+  const summaryPanelHeader = (
+    <div className="shrink-0 bg-brand text-white px-4 py-2.5 flex items-center justify-between gap-2 rounded-t-xl">
+      <div className="min-w-0">
+        <div className="text-xs font-semibold truncate">{db.settings.shopName}</div>
+        <div className="text-[10px] text-slate-300">Live GST Invoice Summary</div>
+      </div>
+      <Badge tone={summaryBadgeTone}>{summaryBadgeText}</Badge>
+    </div>
+  );
+
+  /** Weight / Valuation / GST sections shared by desktop panel and mobile breakdown. */
+  const summarySections = (
+    <>
+      {/* WEIGHT SUMMARY */}
+      <section className="space-y-0.5">
+        <h4 className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-ink-muted">
+          Weight Summary
+        </h4>
+        <div className="flex justify-between text-ink-secondary">
+          <span>Gross Weight</span>
+          <span className="font-semibold text-ink tabular-nums">
+            {valuation.totalGrossWeight.toFixed(3)} g
+          </span>
+        </div>
+        <div className="flex justify-between text-ink-secondary">
+          <span>Stone Weight</span>
+          <span className="font-semibold text-ink tabular-nums">
+            {valuation.totalStoneWeight.toFixed(3)} g
+          </span>
+        </div>
+        <div className="flex justify-between text-ink-secondary">
+          <span>Net Weight</span>
+          <span className="font-semibold text-ink tabular-nums">
+            {valuation.totalNetWeight.toFixed(3)} g
+          </span>
+        </div>
+        {valuation.totalWastageWeight > 0 && (
+          <div className="flex justify-between text-ink-secondary">
+            <span>Wastage Weight</span>
+            <span className="font-medium text-ink tabular-nums">
+              +{valuation.totalWastageWeight.toFixed(3)} g
+            </span>
+          </div>
+        )}
+        <div className="flex justify-between text-ink-secondary">
+          <span>Billable Weight</span>
+          <span className="font-semibold text-ink tabular-nums">
+            {valuation.totalBillableWeight.toFixed(3)} g
+          </span>
+        </div>
+        {valuation.metalWeightSubtotals.map((m) => (
+          <div
+            key={m.metalType}
+            className="flex justify-between pl-3 text-[10.5px] text-ink-muted"
+          >
+            <span className="capitalize">{m.metalType} net (gross)</span>
+            <span className="tabular-nums">
+              {m.netWeight.toFixed(3)} ({m.grossWeight.toFixed(3)}) {m.unit}
+            </span>
+          </div>
+        ))}
+      </section>
+
+      {/* VALUATION */}
+      <section className="space-y-0.5 border-t border-line pt-1.5">
+        <h4 className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-ink-muted">
+          Valuation
+        </h4>
+        <div className="flex justify-between text-ink-secondary">
+          <span>Metal Value</span>
+          <span className="font-medium text-ink">{formatINR(valuation.totalGoldValue)}</span>
+        </div>
+        {valuation.totalWastage > 0 && (
+          <div className="flex justify-between text-ink-secondary">
+            <span>Wastage / KDM</span>
+            <span>{formatINR(valuation.totalWastage)}</span>
+          </div>
+        )}
+        {valuation.totalLabour > 0 && (
+          <div className="flex justify-between text-ink-secondary">
+            <span>Labour / Making</span>
+            <span>{formatINR(valuation.totalLabour)}</span>
+          </div>
+        )}
+        {valuation.totalStoneCharges + valuation.totalOtherCharges > 0 && (
+          <div className="flex justify-between text-ink-secondary">
+            <span>Stone + Other Charges</span>
+            <span>{formatINR(valuation.totalStoneCharges + valuation.totalOtherCharges)}</span>
+          </div>
+        )}
+        {valuation.totalItemDiscounts > 0 && (
+          <div className="flex justify-between text-danger">
+            <span>Item Discounts</span>
+            <span>-{formatINR(valuation.totalItemDiscounts)}</span>
+          </div>
+        )}
+        {valuation.invoiceDiscount > 0 && (
+          <div className="flex justify-between text-danger">
+            <span>Invoice Discount</span>
+            <span>-{formatINR(valuation.invoiceDiscount)}</span>
+          </div>
+        )}
+      </section>
+
+      {/* GST SUMMARY */}
+      <section className="space-y-0.5 border-t border-line pt-1.5">
+        <div className="flex items-center justify-between gap-2">
+          <h4 className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-ink-muted whitespace-nowrap">
+            GST Summary
+          </h4>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => applyGstToAll(db.settings.defaultGstRate)}
+              title={`Set every item's GST rate to ${db.settings.defaultGstRate}% (each item keeps its Extra/Included mode)`}
+              className="h-6 px-1.5 rounded-md border border-line-strong bg-surface text-[9.5px] font-semibold text-ink-secondary hover:bg-subtle cursor-pointer whitespace-nowrap"
+            >
+              Default {db.settings.defaultGstRate}%
+            </button>
+            <button
+              type="button"
+              onClick={() => applyGstToAll(0)}
+              title="Exclude GST from every item — CGST/SGST become ₹0"
+              className="h-6 px-1.5 rounded-md border border-gold/50 bg-gold-soft text-[9.5px] font-bold text-gold hover:bg-gold/15 cursor-pointer whitespace-nowrap"
+            >
+              Exclude GST (0%)
+            </button>
+          </div>
+        </div>
+        <div className="flex justify-between font-medium text-ink">
+          <span>Taxable Subtotal</span>
+          <span>{formatINR(valuation.taxableSubtotal)}</span>
+        </div>
+        {isIntra ? (
+          <>
+            <div className="flex justify-between text-ink-secondary">
+              <span>{gstLabel('CGST', valuation.cgstTotal)}</span>
+              <span>{formatINR(valuation.cgstTotal)}</span>
+            </div>
+            <div className="flex justify-between text-ink-secondary">
+              <span>{gstLabel('SGST', valuation.sgstTotal)}</span>
+              <span>{formatINR(valuation.sgstTotal)}</span>
+            </div>
+          </>
+        ) : (
+          <div className="flex justify-between text-ink-secondary">
+            <span>{gstLabel('IGST', valuation.igstTotal)}</span>
+            <span>{formatINR(valuation.igstTotal)}</span>
+          </div>
+        )}
+        <div className="flex justify-between text-ink-secondary">
+          <span>Total GST</span>
+          <span
+            className={
+              valuation.totalTax > 0 ? 'font-semibold text-ink' : 'font-semibold text-ink-muted'
+            }
+          >
+            {formatINR(valuation.totalTax)}
+          </span>
+        </div>
+        <div className="flex justify-between text-ink-muted">
+          <span>Round Off</span>
+          <span>{formatINR(valuation.roundOff)}</span>
+        </div>
+        {!hasTaxableValue && (
+          <p className="text-[10.5px] text-ink-muted">
+            Add a jewellery item to compute GST.
+          </p>
+        )}
+      </section>
+
+      {panCheck.requiredWarning && (
+        <div className="flex items-start gap-2 rounded-lg border border-warning/30 bg-warning-soft p-2.5 text-[11px] text-warning">
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+          <span>{panCheck.message}</span>
+        </div>
+      )}
+    </>
+  );
+
+  /** Settlement block: Grand Total, credits, advance, balance payable, issue action. */
+  const summarySettlement = (
+    <div className="border-t border-line bg-surface px-4 py-2 space-y-1 text-xs tabular-nums">
+      <h4 className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-ink-muted">
+        Settlement
+      </h4>
+      <div className="flex justify-between items-center gap-2">
+        <span className="text-sm font-bold text-ink">Grand Total</span>
+        <span className="text-lg font-extrabold text-brand">
+          {formatINR(valuation.grandTotal)}
+        </span>
+      </div>
+      <p
+        className="text-[10px] text-ink-muted italic leading-snug line-clamp-2"
+        title={amountToIndianWords(valuation.grandTotal)}
+      >
+        {amountToIndianWords(valuation.grandTotal)}
+      </p>
+      {exchange.enabled && valuation.exchangeAssessedValue > 0 && (
+        <div className="flex justify-between text-gold font-semibold">
+          <span>Old Gold Exchange Credit</span>
+          <span>-{formatINR(valuation.exchangeAssessedValue)}</span>
+        </div>
+      )}
+      {existingAdvance > 0 && (
+        <div
+          className="flex justify-between text-ink-secondary"
+          title="Customer's unallocated advance. It is not auto-applied to this new bill; use Settle Outstanding after invoicing to allocate it."
+        >
+          <span>Advance (on account)</span>
+          <span>{formatINR(existingAdvance)}</span>
+        </div>
+      )}
+      {paidNowEffective > 0 && (
+        <div className="flex justify-between text-success font-semibold">
+          <span>Paid Now ({payMethod.replace('_', ' ')})</span>
+          <span>-{formatINR(paidNowEffective)}</span>
+        </div>
+      )}
+      <div className="flex justify-between items-center rounded-lg border border-brand/15 bg-brand-soft/60 px-2 py-1.5">
+        <span className="text-xs font-bold text-brand">Balance Payable</span>
+        <span
+          className={
+            balancePayable > 0
+              ? 'text-base font-extrabold text-danger'
+              : 'text-base font-extrabold text-success'
+          }
+        >
+          {formatINR(balancePayable)}
+        </span>
+      </div>
+      {gstExcludedConfirmed && (
+        <p className="flex items-center gap-1 text-[10.5px] font-semibold text-success">
+          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+          GST excluded — CGST/SGST are ₹0.00 on this bill.
+        </p>
+      )}
+      <Button variant="gold" size="lg" className="w-full !mt-2" onClick={handleIssueInvoice}>
+        <CheckCircle2 className="w-4 h-4" /> Issue GST Invoice &amp; Print
+      </Button>
+    </div>
+  );
+
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 pb-24 lg:pb-0">
       <PageHeader
         title="Sales & GST Billing"
-        description="Manual jewellery valuation, rate snapshotting, old gold exchange, GST calculation, and live invoice summary."
+        description="Jewellery valuation, old gold exchange, GST & live invoice summary."
         actions={
           <Button variant="outline" size="sm" onClick={resetForm}>
             <RefreshCw className="w-3.5 h-3.5" /> Reset Form
@@ -395,37 +656,39 @@ export const BillingPage: React.FC = () => {
         }
       />
 
-      {sourceEstimateNumber && (
-        <div className="rounded-lg border border-gold/30 bg-gold-soft px-4 py-2 text-xs text-ink">
-          Loaded from Estimate <strong>{sourceEstimateNumber}</strong>. Exact rates &amp; valuations preserved.
-        </div>
-      )}
-
-      {/* Daily Gold & Silver Rates — editable/deletable today, auto-expires next day */}
-      <DailyRatesCard compact />
-      <div className="-mt-2 flex justify-end">
-        <button
-          type="button"
-          onClick={() => setActivePage('rates')}
-          className="text-[11px] font-medium text-ink-secondary hover:text-gold hover:underline cursor-pointer"
-        >
-          Open Rates Manager (quality-wise 24K / 22K / 18K / Silver) →
-        </button>
-      </div>
-
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* LEFT: Entry Form */}
-        <div className="lg:col-span-8 space-y-4">
-          <Card>
-            <CardHeader>
+        <div className="min-w-0 lg:col-span-7 xl:col-span-8 space-y-4">
+          {sourceEstimateNumber && (
+            <div className="rounded-lg border border-gold/30 bg-gold-soft px-4 py-2 text-xs text-ink">
+              Loaded from Estimate <strong>{sourceEstimateNumber}</strong>. Exact rates &amp; valuations preserved.
+            </div>
+          )}
+
+          {/* Daily Gold & Silver Rates — editable/deletable today, auto-expires next day */}
+          <div className="space-y-1.5">
+            <DailyRatesCard compact />
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setActivePage('rates')}
+                className="text-[11px] font-medium text-ink-secondary hover:text-gold hover:underline cursor-pointer"
+              >
+                Open Rates Manager (quality-wise 24K / 22K / 18K / Silver) →
+              </button>
+            </div>
+          </div>
+
+          <Card className="@container/customer">
+            <CardHeader className="px-4 py-3.5 @lg/customer:px-6 @lg/customer:py-4">
               <CardTitle>Customer &amp; Supply Details</CardTitle>
               <Button variant="outline" size="sm" onClick={() => setQuickCustOpen(true)}>
                 <UserPlus className="w-3.5 h-3.5" /> Quick-Add Customer
               </Button>
             </CardHeader>
             <CardBody className="space-y-3">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <Field label="Customer" required className="sm:col-span-1">
+              <div className="grid grid-cols-1 @xs/customer:grid-cols-2 @lg/customer:grid-cols-3 gap-3">
+                <Field label="Customer" required className="@xs/customer:col-span-2 @lg/customer:col-span-1">
                   <Select
                     value={customerId}
                     onChange={(e) => {
@@ -456,7 +719,7 @@ export const BillingPage: React.FC = () => {
                   </Select>
                 </Field>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-line items-end">
+              <div className="grid grid-cols-1 @xs/customer:grid-cols-2 @lg/customer:grid-cols-3 gap-3 pt-2 border-t border-line items-end">
                 <Field label="Order / Ref No (Auto per Customer)">
                   <div className="flex gap-1.5">
                     <Input
@@ -495,7 +758,7 @@ export const BillingPage: React.FC = () => {
                     ))}
                   </datalist>
                 </Field>
-                <label className="flex items-center gap-2 text-xs text-ink-secondary h-8 cursor-pointer">
+                <label className="flex items-center gap-2 text-xs text-ink-secondary min-h-8 py-1 cursor-pointer @xs/customer:col-span-2 @lg/customer:col-span-1">
                   <input
                     type="checkbox"
                     checked={sameAsBilling}
@@ -505,7 +768,7 @@ export const BillingPage: React.FC = () => {
                 </label>
               </div>
               {!sameAsBilling && (
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-line bg-subtle/40 -mx-6 px-6 pb-2">
+                <div className="grid grid-cols-1 @xs/customer:grid-cols-2 @lg/customer:grid-cols-3 gap-3 pt-2 border-t border-line bg-subtle/40 -mx-4 px-4 pb-2 @lg/customer:-mx-6 @lg/customer:px-6">
                   <Field label="Consignee Name">
                     <Input
                       value={consignee.recipientName}
@@ -528,7 +791,7 @@ export const BillingPage: React.FC = () => {
                       className="h-8 text-xs"
                     />
                   </Field>
-                  <Field label="Delivery Address" className="sm:col-span-3">
+                  <Field label="Delivery Address" className="@xs/customer:col-span-2 @lg/customer:col-span-3">
                     <Input
                       value={consignee.address}
                       onChange={(e) => setConsignee((c) => ({ ...c, address: e.target.value }))}
@@ -731,219 +994,9 @@ export const BillingPage: React.FC = () => {
               </Field>
             </CardBody>
           </Card>
-        </div>
 
-        {/* RIGHT: Live Invoice Preview & Payment.
-            On desktop this is a fixed-height sticky panel: the summary body scrolls
-            internally while the GST / grand-total footer stays permanently visible. */}
-        <div className="lg:col-span-4 flex flex-col gap-4 lg:sticky lg:top-[68px] lg:h-[calc(100vh-84px)]">
-          <Card className="border-brand/25 flex flex-col lg:flex-1 lg:min-h-0">
-            <div className="bg-brand text-white px-4 py-3 flex items-center justify-between rounded-t-xl">
-              <div>
-                <div className="text-xs font-semibold">{db.settings.shopName}</div>
-                <div className="text-[10px] text-slate-300">Live GST Invoice Summary</div>
-              </div>
-              <Badge tone={valuation.totalTax > 0 ? 'gold' : 'neutral'}>
-                {valuation.totalTax > 0 ? (isIntra ? 'CGST + SGST' : 'IGST') : 'GST Excluded'}
-              </Badge>
-            </div>
-            <CardBody className="p-4 space-y-2.5 text-xs tabular-nums lg:flex-1 lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain">
-              <div className="grid grid-cols-3 gap-1.5 rounded-lg bg-subtle/60 px-2.5 py-2 text-center">
-                <div>
-                  <div className="text-[9px] uppercase tracking-wide text-ink-muted">Gross</div>
-                  <div className="text-[11px] font-bold text-ink tabular-nums">{valuation.totalGrossWeight.toFixed(3)}</div>
-                </div>
-                <div>
-                  <div className="text-[9px] uppercase tracking-wide text-ink-muted">Stone</div>
-                  <div className="text-[11px] font-bold text-ink tabular-nums">{valuation.totalStoneWeight.toFixed(3)}</div>
-                </div>
-                <div>
-                  <div className="text-[9px] uppercase tracking-wide text-ink-muted">Net</div>
-                  <div className="text-[11px] font-bold text-ink tabular-nums">{valuation.totalNetWeight.toFixed(3)}</div>
-                </div>
-              </div>
-              {valuation.totalWastageWeight > 0 && (
-                <div className="flex justify-between text-ink-secondary">
-                  <span>Wastage Weight</span>
-                  <span className="font-semibold text-ink">
-                    +{valuation.totalWastageWeight.toFixed(3)} g
-                  </span>
-                </div>
-              )}
-              <div className="flex justify-between text-ink-secondary">
-                <span>Billable Weight (Net + Wastage)</span>
-                <span className="font-semibold text-ink">
-                  {valuation.totalBillableWeight.toFixed(3)} g
-                </span>
-              </div>
-              {valuation.metalWeightSubtotals.length > 0 && (
-                <div className="rounded-lg bg-subtle/60 px-2.5 py-1.5 space-y-1 text-[10.5px]">
-                  {valuation.metalWeightSubtotals.map((m) => (
-                    <div key={m.metalType} className="flex justify-between text-ink-secondary">
-                      <span className="capitalize font-medium">{m.metalType} Net Wt</span>
-                      <span className="tabular-nums">
-                        {m.netWeight.toFixed(3)} {m.unit}
-                        <span className="text-ink-muted ml-1">(Grs {m.grossWeight.toFixed(3)})</span>
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-              <div className="flex justify-between text-ink-secondary">
-                <span>Metal Value</span>
-                <span>{formatINR(valuation.totalGoldValue)}</span>
-              </div>
-              {valuation.totalWastage > 0 && (
-                <div className="flex justify-between text-ink-secondary">
-                  <span>Wastage / KDM</span>
-                  <span>{formatINR(valuation.totalWastage)}</span>
-                </div>
-              )}
-              {valuation.totalLabour > 0 && (
-                <div className="flex justify-between text-ink-secondary">
-                  <span>Labour / Making</span>
-                  <span>{formatINR(valuation.totalLabour)}</span>
-                </div>
-              )}
-              {(valuation.totalStoneCharges + valuation.totalOtherCharges) > 0 && (
-                <div className="flex justify-between text-ink-secondary">
-                  <span>Stone + Other Charges</span>
-                  <span>{formatINR(valuation.totalStoneCharges + valuation.totalOtherCharges)}</span>
-                </div>
-              )}
-              {valuation.totalItemDiscounts > 0 && (
-                <div className="flex justify-between text-danger">
-                  <span>Item Discounts</span>
-                  <span>-{formatINR(valuation.totalItemDiscounts)}</span>
-                </div>
-              )}
-              {valuation.invoiceDiscount > 0 && (
-                <div className="flex justify-between text-danger">
-                  <span>Invoice Discount</span>
-                  <span>-{formatINR(valuation.invoiceDiscount)}</span>
-                </div>
-              )}
-              {panCheck.requiredWarning && (
-                <div className="flex items-start gap-2 rounded-lg border border-warning/30 bg-warning-soft p-2.5 text-[11px] text-warning">
-                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span>{panCheck.message}</span>
-                </div>
-              )}
-            </CardBody>
-
-            {/* GST + TOTAL FOOTER — fixed flex child, always visible (never scrolls away) */}
-            <div className="shrink-0 rounded-b-xl border-t border-line bg-surface px-4 py-3 space-y-1.5 text-xs tabular-nums shadow-[0_-10px_24px_-20px_rgba(12,59,78,0.55)]">
-              <div className="flex items-center justify-between gap-2 pb-1.5 mb-0.5 border-b border-dashed border-line">
-                <span className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-ink-muted">
-                  GST on all items
-                </span>
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => applyGstToAll(db.settings.defaultGstRate)}
-                    title={`Set every item's GST rate to ${db.settings.defaultGstRate}% (each item keeps its Extra/Included mode)`}
-                    className="h-6 px-2 rounded-md border border-line-strong bg-surface text-[10px] font-semibold text-ink-secondary hover:bg-subtle cursor-pointer"
-                  >
-                    Default {db.settings.defaultGstRate}%
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => applyGstToAll(0)}
-                    title="Exclude GST from every item — CGST/SGST become ₹0"
-                    className="h-6 px-2 rounded-md border border-gold/50 bg-gold-soft text-[10px] font-bold text-gold hover:bg-gold/15 cursor-pointer"
-                  >
-                    Exclude GST (0%)
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex justify-between font-medium text-ink">
-                <span>Taxable Subtotal</span>
-                <span>{formatINR(valuation.taxableSubtotal)}</span>
-              </div>
-              {isIntra ? (
-                <>
-                  <div className="flex justify-between text-ink-secondary">
-                    <span>{gstLabel('CGST', valuation.cgstTotal)}</span>
-                    <span>{formatINR(valuation.cgstTotal)}</span>
-                  </div>
-                  <div className="flex justify-between text-ink-secondary">
-                    <span>{gstLabel('SGST', valuation.sgstTotal)}</span>
-                    <span>{formatINR(valuation.sgstTotal)}</span>
-                  </div>
-                </>
-              ) : (
-                <div className="flex justify-between text-ink-secondary">
-                  <span>{gstLabel('IGST', valuation.igstTotal)}</span>
-                  <span>{formatINR(valuation.igstTotal)}</span>
-                </div>
-              )}
-              <div className="flex justify-between text-ink-secondary">
-                <span>Total GST</span>
-                <span className={valuation.totalTax > 0 ? 'font-semibold text-ink' : 'text-success font-semibold'}>
-                  {formatINR(valuation.totalTax)}
-                </span>
-              </div>
-              <div className="flex justify-between text-ink-muted">
-                <span>Round Off</span>
-                <span>{formatINR(valuation.roundOff)}</span>
-              </div>
-              <div className="border-t border-line pt-2 flex justify-between items-center text-base font-bold text-ink">
-                <span>Grand Total</span>
-                <span className="text-brand">{formatINR(valuation.grandTotal)}</span>
-              </div>
-              <p className="text-[11px] text-ink-muted italic leading-snug">
-                {amountToIndianWords(valuation.grandTotal)}
-              </p>
-
-              {/* Settlement: credits and final payable — all from the same engine result */}
-              <div className="rounded-lg border border-line bg-subtle/40 px-2.5 py-2 space-y-1">
-                <div className="text-[9px] font-bold uppercase tracking-[0.14em] text-ink-muted">
-                  Settlement
-                </div>
-                {exchange.enabled && valuation.exchangeAssessedValue > 0 && (
-                  <div className="flex justify-between text-[11px] text-gold font-semibold">
-                    <span>Old Gold Exchange Credit</span>
-                    <span>-{formatINR(valuation.exchangeAssessedValue)}</span>
-                  </div>
-                )}
-                {existingAdvance > 0 && (
-                  <div
-                    className="flex justify-between text-[11px] text-ink-secondary"
-                    title="Customer's unallocated advance. It is not auto-applied to this new bill; use Settle Outstanding after invoicing to allocate it."
-                  >
-                    <span>Advance on Account (not auto-applied)</span>
-                    <span>{formatINR(existingAdvance)}</span>
-                  </div>
-                )}
-                {paidNowEffective > 0 && (
-                  <div className="flex justify-between text-[11px] text-success font-semibold">
-                    <span>Paid Now ({payMethod.replace('_', ' ')})</span>
-                    <span>-{formatINR(paidNowEffective)}</span>
-                  </div>
-                )}
-                <div className="flex justify-between items-center border-t border-line pt-1.5 text-sm font-extrabold">
-                  <span className="text-ink">Balance Payable</span>
-                  <span className={balancePayable > 0 ? 'text-danger' : 'text-success'}>
-                    {formatINR(balancePayable)}
-                  </span>
-                </div>
-              </div>
-
-              {valuation.totalTax <= 0 && (
-                <p className="flex items-center gap-1 text-[10.5px] font-semibold text-success not-italic">
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  GST excluded — CGST/SGST are ₹0.00 on this bill.
-                </p>
-              )}
-              <Button variant="gold" size="lg" className="w-full !mt-2" onClick={handleIssueInvoice}>
-                <CheckCircle2 className="w-4 h-4" /> Issue GST Invoice &amp; Print
-              </Button>
-            </div>
-          </Card>
-
-          {/* Optional Immediate Receipt */}
-          <Card className="shrink-0">
+          {/* Payment Details — lives inside the invoice form (left column) */}
+          <Card>
             <CardHeader>
               <label className="flex items-center gap-2 text-xs font-semibold text-ink cursor-pointer">
                 <input
@@ -958,7 +1011,7 @@ export const BillingPage: React.FC = () => {
               </label>
             </CardHeader>
             {collectNow && (
-              <CardBody className="p-4 space-y-3">
+              <CardBody className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <Field label="Responsible Admin (Mandatory)" required>
                   <Select
                     required
@@ -973,35 +1026,104 @@ export const BillingPage: React.FC = () => {
                     ))}
                   </Select>
                 </Field>
-                <div className="grid grid-cols-2 gap-2.5">
-                  <Field label="Amount Paid (₹)">
-                    <Input
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      value={paidNow || ''}
-                      onChange={(e) => setPaidNow(parseNumberInput(e.target.value))}
-                      placeholder="0"
-                      className="tabular-nums font-semibold"
-                    />
-                  </Field>
-                  <Field label="Method">
-                    <Select value={payMethod} onChange={(e) => setPayMethod(e.target.value as PaymentMethod)}>
-                      <option value="cash">Cash</option>
-                      <option value="upi">UPI</option>
-                      <option value="card">Card</option>
-                      <option value="bank_transfer">Bank Transfer</option>
-                      <option value="cheque">Cheque</option>
-                    </Select>
-                  </Field>
-                </div>
-                <Field label="Reference (Optional)">
+                <Field label="Amount Paid (₹)">
+                  <Input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={paidNow || ''}
+                    onChange={(e) => setPaidNow(parseNumberInput(e.target.value))}
+                    placeholder="0"
+                    className="tabular-nums font-semibold"
+                  />
+                </Field>
+                <Field label="Method">
+                  <Select value={payMethod} onChange={(e) => setPayMethod(e.target.value as PaymentMethod)}>
+                    <option value="cash">Cash</option>
+                    <option value="upi">UPI</option>
+                    <option value="card">Card</option>
+                    <option value="bank_transfer">Bank Transfer</option>
+                    <option value="cheque">Cheque</option>
+                  </Select>
+                </Field>
+                <Field label="Reference (Optional)" className="sm:col-span-3">
                   <Input value={payRef} onChange={(e) => setPayRef(e.target.value)} placeholder="UPI / Card / Cheque Ref" />
                 </Field>
               </CardBody>
             )}
           </Card>
         </div>
+
+        {/* RIGHT: Live GST Invoice Summary — sticky inside the workspace scroll region.
+            Sticky is applied to the grid item itself with self-start so it can travel
+            the full height of the left form; the body scrolls internally only when it
+            is taller than the available viewport, while Settlement stays pinned. */}
+        <aside
+          aria-label="Live GST Invoice Summary"
+          className="hidden lg:flex lg:col-span-5 xl:col-span-4 lg:self-start flex-col lg:sticky lg:top-4 max-h-[calc(100dvh-60px-4.5rem)] rounded-xl border border-brand/20 bg-surface shadow-[0_1px_2px_rgba(16,24,40,0.04)] overflow-hidden"
+        >
+          {summaryPanelHeader}
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 space-y-2.5 text-xs tabular-nums">
+            {summarySections}
+          </div>
+          <div className="shrink-0">{summarySettlement}</div>
+        </aside>
+      </div>
+
+      {/* MOBILE: compact sticky bottom total bar with expandable full breakdown */}
+      <div className="no-print lg:hidden fixed inset-x-0 bottom-0 z-40">
+        {mobileSummaryOpen && (
+          <div
+            id="mobile-summary-breakdown"
+            className="flex flex-col max-h-[72dvh] border-t border-line bg-surface shadow-2xl"
+          >
+            {summaryPanelHeader}
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
+              <div className="p-3 space-y-2.5 text-xs tabular-nums">{summarySections}</div>
+              {summarySettlement}
+            </div>
+          </div>
+        )}
+        <button
+          type="button"
+          onClick={() => setMobileSummaryOpen((o) => !o)}
+          aria-expanded={mobileSummaryOpen}
+          aria-controls="mobile-summary-breakdown"
+          className="w-full flex items-center justify-between gap-3 border-t border-line bg-surface px-4 py-2.5 text-left shadow-[0_-4px_16px_rgba(16,24,40,0.12)] cursor-pointer"
+        >
+          <div className="min-w-0">
+            <div className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-ink-muted">
+              Grand Total
+            </div>
+            <div className="text-base font-extrabold text-brand tabular-nums leading-tight">
+              {formatINR(valuation.grandTotal)}
+            </div>
+          </div>
+          <div className="text-right shrink-0">
+            <div className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-ink-muted">
+              Balance Payable
+            </div>
+            <div
+              className={
+                balancePayable > 0
+                  ? 'text-sm font-bold text-danger tabular-nums leading-tight'
+                  : 'text-sm font-bold text-success tabular-nums leading-tight'
+              }
+            >
+              {formatINR(balancePayable)}
+            </div>
+          </div>
+          <span className="flex items-center gap-1 text-[11px] font-semibold text-ink-secondary shrink-0">
+            {mobileSummaryOpen ? 'Hide' : 'Breakdown'}
+            <ChevronDown
+              className={
+                mobileSummaryOpen
+                  ? 'w-4 h-4 transition-transform rotate-180'
+                  : 'w-4 h-4 transition-transform'
+              }
+            />
+          </span>
+        </button>
       </div>
 
       {/* Quick-Add Customer Modal */}

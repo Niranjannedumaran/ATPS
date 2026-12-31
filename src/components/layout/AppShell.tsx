@@ -186,7 +186,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const renderNavLinks = (isMobile = false) => {
     const groups = Array.from(new Set(NAV_ITEMS.map((i) => i.group)));
     return (
-      <nav className="flex-1 overflow-y-auto px-2.5 py-3 space-y-4">
+      <nav className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-2.5 py-3 space-y-4">
         {groups.map((group) => (
           <div key={group}>
             {(!collapsed || isMobile) && (
@@ -226,11 +226,11 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   };
 
   return (
-    <div className="min-h-screen flex bg-canvas text-ink">
-      {/* Desktop Fixed Collapsible Sidebar */}
+    <div className="h-dvh w-full overflow-hidden flex bg-canvas text-ink">
+      {/* Desktop Stationary Sidebar — occupies full viewport height; nav scrolls internally if needed */}
       <aside
         className={cn(
-          'no-print hidden lg:flex flex-col shrink-0 border-r border-line bg-surface sticky top-0 h-screen transition-[width] duration-200',
+          'no-print hidden lg:flex flex-col shrink-0 border-r border-line bg-surface h-full min-h-0 transition-[width] duration-200',
           collapsed ? 'w-[68px]' : 'w-[248px]'
         )}
       >
@@ -308,10 +308,9 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         </div>
       )}
 
-      {/* Main Area */}
-      <div className="flex-1 min-w-0 flex flex-col">
-        {/* Sticky Top Header */}
-        <header className="no-print sticky top-0 z-30 h-[60px] bg-surface/95 backdrop-blur border-b border-line px-3 sm:px-5 flex items-center justify-between gap-3">
+      {/* Main Application Area: fixed header + independently scrollable workspace */}
+      <div className="flex-1 min-w-0 min-h-0 flex flex-col">
+        <header className="no-print shrink-0 z-30 h-[60px] bg-surface/95 backdrop-blur border-b border-line px-3 sm:px-5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
@@ -542,10 +541,15 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           <GlobalSearchOverlay onClose={() => setSearchOpen(false)} />
         )}
 
-        {/* Page Content */}
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1560px] w-full mx-auto min-w-0">
-          {children}
-        </main>
+        {/* Scrollable Page Workspace — the only vertical scroll container for page content */}
+        <div
+          id="app-main-scroll"
+          className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain"
+        >
+          <main className="p-4 sm:p-6 lg:px-8 lg:pt-5 lg:pb-8 max-w-[1560px] w-full mx-auto min-w-0">
+            {children}
+          </main>
+        </div>
       </div>
 
       <Modal

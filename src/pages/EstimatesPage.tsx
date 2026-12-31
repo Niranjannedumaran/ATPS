@@ -426,6 +426,7 @@ export const EstimatesPage: React.FC = () => {
                     products={db.products}
                     metalRates={db.metalRates}
                     dailyRates={effectiveRates}
+                    defaultGstRate={db.settings.defaultGstRate}
                     onChange={(u) => setItems((prev) => prev.map((x, i) => (i === idx ? u : x)))}
                     onRemove={() => setItems((prev) => prev.filter((_, i) => i !== idx))}
                     onDuplicate={() =>

@@ -40,6 +40,8 @@
 - **Intra-state** (`supplier.stateCode === placeOfSupplyCode`): Split evenly into **CGST + SGST**.
 - **Inter-state** (`supplier.stateCode !== placeOfSupplyCode`): Apply **IGST**.
 - Supports both **tax-exclusive** and **tax-inclusive** line items.
+- Each line has an explicit GST mode: **GST Extra** (tax added on top), **GST Incl** (tax extracted from the entered price), or **No GST** (rate `0`). The Billing summary also has **Default n%** and **Exclude GST (0%)** actions that apply one rate to every line. When GST is excluded, CGST/SGST/IGST and Total GST are exactly `₹0.00`, the Grand Total drops by the tax amount, and a green "GST excluded" confirmation is shown.
+- The Billing **Live GST Invoice Summary** keeps the Taxable → CGST/SGST (or IGST) → Total GST → Grand Total block pinned (sticky footer inside the capped, independently scrollable summary panel) so it stays visible while editing long bills. Effective per-split rates are shown next to CGST/SGST/IGST.
 - **Old Gold Exchange**:
   - Configurable treatment: `after_gst` (deducted from grand total after GST) or `before_gst` (reduces taxable value before GST). Explicit and visible on invoice.
   - Pre-GST deductions (invoice discount + before-GST exchange) cannot exceed the taxable subtotal; item-level taxable values, taxes, and line totals are recalculated proportionally so item totals always reconcile to the invoice.

@@ -197,6 +197,27 @@ export const BillingPage: React.FC = () => {
     db.settings.panWarningEnabled
   );
 
+  /** Effective tax rate represented by a CGST/SGST/IGST amount over the taxable base. */
+  const gstRateLabel = (taxPart: number): string => {
+    if (valuation.taxableSubtotal <= 0 || taxPart <= 0) return '0';
+    const pct = (taxPart / valuation.taxableSubtotal) * 100;
+    return (Math.round(pct * 100) / 100).toString();
+  };
+
+  /** Apply one GST rate to every line (0 = exclude GST from the whole bill). */
+  const applyGstToAll = (ratePercent: number) => {
+    const rate = Number.isFinite(ratePercent) ? Math.max(0, Math.min(100, ratePercent)) : 0;
+    setItems((prev) =>
+      prev.map((it) => ({
+        ...it,
+        gstRatePercent: rate,
+        // No-GST lines don't need tax-inclusive extraction.
+        taxInclusive: rate > 0 ? it.taxInclusive : false,
+      }))
+    );
+    if (rate === 0) toast.success('GST excluded from all items — CGST/SGST set to ₹0.');
+  };
+
   const handleQuickCustomer = (e: React.FormEvent) => {
     e.preventDefault();
     const res = addCustomer({
@@ -524,6 +545,7 @@ export const BillingPage: React.FC = () => {
                   products={db.products}
                   metalRates={db.metalRates}
                   dailyRates={effectiveRates}
+                  defaultGstRate={db.settings.defaultGstRate}
                   onChange={(u) => setItems((prev) => prev.map((x, i) => (i === idx ? u : x)))}
                   onRemove={() => setItems((prev) => prev.filter((_, i) => i !== idx))}
                   onDuplicate={() =>
@@ -651,15 +673,19 @@ export const BillingPage: React.FC = () => {
           </Card>
         </div>
 
-        {/* RIGHT: Live Invoice Preview & Payment */}
-        <div className="xl:col-span-4 space-y-4 xl:sticky xl:top-[76px]">
-          <Card className="overflow-hidden border-brand/25">
-            <div className="bg-brand text-white px-4 py-3 flex items-center justify-between">
+        {/* RIGHT: Live Invoice Preview & Payment.
+            The whole column is a capped sticky scrollport so the GST / grand-total
+            footer can stay pinned while the item list is long. */}
+        <div className="xl:col-span-4 space-y-4 xl:sticky xl:top-[72px] xl:max-h-[calc(100vh-88px)] xl:overflow-y-auto xl:overscroll-contain xl:pr-1">
+          <Card className="border-brand/25">
+            <div className="bg-brand text-white px-4 py-3 flex items-center justify-between rounded-t-xl">
               <div>
                 <div className="text-xs font-semibold">{db.settings.shopName}</div>
                 <div className="text-[10px] text-slate-300">Live GST Invoice Summary</div>
               </div>
-              <Badge tone="gold">{isIntra ? 'CGST + SGST' : 'IGST'}</Badge>
+              <Badge tone={valuation.totalTax > 0 ? 'gold' : 'neutral'}>
+                {valuation.totalTax > 0 ? (isIntra ? 'CGST + SGST' : 'IGST') : 'GST Excluded'}
+              </Badge>
             </div>
             <CardBody className="p-4 space-y-2.5 text-xs tabular-nums">
               <div className="flex justify-between text-ink-secondary">
@@ -715,27 +741,67 @@ export const BillingPage: React.FC = () => {
                   <span>-{formatINR(valuation.invoiceDiscount)}</span>
                 </div>
               )}
-              <div className="border-t border-line pt-2 flex justify-between font-medium">
+              {panCheck.requiredWarning && (
+                <div className="flex items-start gap-2 rounded-lg border border-warning/30 bg-warning-soft p-2.5 text-[11px] text-warning">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{panCheck.message}</span>
+                </div>
+              )}
+            </CardBody>
+
+            {/* PINNED GST + TOTAL FOOTER — stays visible while the bill is long */}
+            <div className="xl:sticky xl:bottom-0 z-10 rounded-b-xl border-t border-line bg-surface/95 backdrop-blur px-4 py-3 space-y-1.5 text-xs tabular-nums shadow-[0_-14px_26px_-20px_rgba(12,59,78,0.6)]">
+              <div className="flex items-center justify-between gap-2 pb-1.5 mb-0.5 border-b border-dashed border-line">
+                <span className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-ink-muted">
+                  GST on all items
+                </span>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => applyGstToAll(db.settings.defaultGstRate)}
+                    title={`Set every item's GST rate to ${db.settings.defaultGstRate}% (each item keeps its Extra/Included mode)`}
+                    className="h-6 px-2 rounded-md border border-line-strong bg-surface text-[10px] font-semibold text-ink-secondary hover:bg-subtle cursor-pointer"
+                  >
+                    Default {db.settings.defaultGstRate}%
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => applyGstToAll(0)}
+                    title="Exclude GST from every item — CGST/SGST become ₹0"
+                    className="h-6 px-2 rounded-md border border-gold/50 bg-gold-soft text-[10px] font-bold text-gold hover:bg-gold/15 cursor-pointer"
+                  >
+                    Exclude GST (0%)
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex justify-between font-medium text-ink">
                 <span>Taxable Subtotal</span>
                 <span>{formatINR(valuation.taxableSubtotal)}</span>
               </div>
               {isIntra ? (
                 <>
                   <div className="flex justify-between text-ink-secondary">
-                    <span>CGST</span>
+                    <span>CGST @ {gstRateLabel(valuation.cgstTotal)}%</span>
                     <span>{formatINR(valuation.cgstTotal)}</span>
                   </div>
                   <div className="flex justify-between text-ink-secondary">
-                    <span>SGST</span>
+                    <span>SGST @ {gstRateLabel(valuation.sgstTotal)}%</span>
                     <span>{formatINR(valuation.sgstTotal)}</span>
                   </div>
                 </>
               ) : (
                 <div className="flex justify-between text-ink-secondary">
-                  <span>IGST</span>
+                  <span>IGST @ {gstRateLabel(valuation.igstTotal)}%</span>
                   <span>{formatINR(valuation.igstTotal)}</span>
                 </div>
               )}
+              <div className="flex justify-between text-ink-secondary">
+                <span>Total GST</span>
+                <span className={valuation.totalTax > 0 ? 'font-semibold text-ink' : 'text-success font-semibold'}>
+                  {formatINR(valuation.totalTax)}
+                </span>
+              </div>
               {exchange.enabled && (
                 <div className="flex justify-between text-gold font-medium">
                   <span>Old Gold Exchange</span>
@@ -746,21 +812,23 @@ export const BillingPage: React.FC = () => {
                 <span>Round Off</span>
                 <span>{formatINR(valuation.roundOff)}</span>
               </div>
-              <div className="border-t border-line pt-2.5 flex justify-between items-center text-base font-bold text-ink">
+              <div className="border-t border-line pt-2 flex justify-between items-center text-base font-bold text-ink">
                 <span>Grand Total</span>
                 <span className="text-brand">{formatINR(valuation.grandTotal)}</span>
               </div>
-              <p className="text-[11px] text-ink-muted italic leading-snug pt-1">
+              <p className="text-[11px] text-ink-muted italic leading-snug">
                 {amountToIndianWords(valuation.grandTotal)}
               </p>
-
-              {panCheck.requiredWarning && (
-                <div className="flex items-start gap-2 rounded-lg border border-warning/30 bg-warning-soft p-2.5 text-[11px] text-warning">
-                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span>{panCheck.message}</span>
-                </div>
+              {valuation.totalTax <= 0 && (
+                <p className="flex items-center gap-1 text-[10.5px] font-semibold text-success not-italic">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  GST excluded — CGST/SGST are ₹0.00 on this bill.
+                </p>
               )}
-            </CardBody>
+              <Button variant="gold" size="lg" className="w-full !mt-2" onClick={handleIssueInvoice}>
+                <CheckCircle2 className="w-4 h-4" /> Issue GST Invoice &amp; Print
+              </Button>
+            </div>
           </Card>
 
           {/* Optional Immediate Receipt */}

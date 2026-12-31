@@ -24,6 +24,8 @@ interface LineItemEditorProps {
   metalRates: MetalRate[];
   /** Today's effective daily rates (0 when not set or expired). */
   dailyRates?: EffectiveDailyRates;
+  /** Shop default GST % used when switching a 0% line back to taxable modes. */
+  defaultGstRate?: number;
   onChange: (updated: ValuationItemInput) => void;
   onRemove: () => void;
   onDuplicate: () => void;
@@ -47,6 +49,7 @@ export const LineItemEditor: React.FC<LineItemEditorProps> = ({
   products,
   metalRates,
   dailyRates,
+  defaultGstRate = 3,
   onChange,
   onRemove,
   onDuplicate,
@@ -531,19 +534,41 @@ export const LineItemEditor: React.FC<LineItemEditorProps> = ({
               value={item.gstRatePercent || ''}
               onChange={(e) => patch({ gstRatePercent: parseNumberInput(e.target.value) })}
               placeholder="0"
-              className="h-8 text-xs tabular-nums w-16"
+              title="GST percentage for this item (0 = no GST)"
+              className="h-8 text-xs tabular-nums w-14"
             />
-            <button
-              type="button"
-              onClick={() => patch({ taxInclusive: !item.taxInclusive })}
-              className={`h-8 px-1.5 rounded-lg border text-[10px] font-medium cursor-pointer flex-1 ${
-                item.taxInclusive
-                  ? 'bg-brand text-white border-brand'
-                  : 'bg-subtle text-ink-secondary border-line'
-              }`}
+            <Select
+              value={
+                !item.gstRatePercent || item.gstRatePercent <= 0
+                  ? 'none'
+                  : item.taxInclusive
+                  ? 'incl'
+                  : 'extra'
+              }
+              onChange={(e) => {
+                const mode = e.target.value;
+                if (mode === 'none') {
+                  // Explicitly exclude GST from this item.
+                  patch({ gstRatePercent: 0 });
+                } else if (mode === 'incl') {
+                  patch({
+                    taxInclusive: true,
+                    ...(item.gstRatePercent > 0 ? {} : { gstRatePercent: defaultGstRate }),
+                  });
+                } else {
+                  patch({
+                    taxInclusive: false,
+                    ...(item.gstRatePercent > 0 ? {} : { gstRatePercent: defaultGstRate }),
+                  });
+                }
+              }}
+              title="GST mode: Extra adds GST on top, Incl extracts it from the price, No GST zeroes it"
+              className="h-8 text-[10px] px-1 w-[5.1rem] shrink-0"
             >
-              {item.taxInclusive ? 'Incl' : 'Excl'}
-            </button>
+              <option value="extra">GST Extra</option>
+              <option value="incl">GST Incl</option>
+              <option value="none">No GST</option>
+            </Select>
           </div>
         </Field>
       </div>

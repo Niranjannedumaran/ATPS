@@ -1,5 +1,78 @@
 # ChangedItems.md — R.JewelleryShopCRM (APTS Jewellers)
 
+## Layout Architecture Fix: Stationary Sidebar, Sticky Summary & Aligned Line-Item Grid (2027-01-01)
+
+### Root causes of the navigation and sticky-summary bugs
+1. **Window scrolling with a `sticky` sidebar.** The shell had a full-height sidebar using `position: sticky` inside the window-scrolled document. Because the document (not the workspace) scrolled, the sidebar relied on sticky behavior rather than being a fixed shell column, and long invoice forms moved the whole page including the top bar.
+2. **`html, body { overflow-x: hidden }` silently created a scroll container.** Setting `overflow-x: hidden` computes `overflow-y: auto` on `body`, which makes `body` a scroll container. This broke `position: sticky` for descendants (the sidebar and the summary panel) and produced double/nested window scrolling.
+3. **Sticky summary inside a window-scrolled page with fixed height.** The Live GST Invoice Summary was a sticky child inside a window-scrolled page with a hard-coded height, so its offset did not account for the 60 px header, it could be clipped by ancestors, and it started below the fold on 768 px-high viewports because the rates card pushed the whole grid down.
+4. **Narrower summary at small desktop widths.** The old 8/4 split left the summary too narrow between 1024 px and 1279 px (where the 4-column `xl` layout had not yet activated).
+5. **Line-item fields used viewport breakpoints inside a non-full-width column.** Viewport media queries did not match the actual card width (sidebar + 2-column split), so labels wrapped, control heights differed, and fields were inconsistently aligned.
+
+### CSS / layout changes
+- **`src/index.css`**: `html, body { overflow-x: hidden }` → `overflow-x: clip`. Horizontal overflow is still clipped, but no scroll container is created on `body`, so sticky positioning is no longer broken.
+- **`src/components/layout/AppShell.tsx`** — new application shell = **Sidebar + (Header + Scrollable Invoice Workspace)**:
+  - Root: `h-dvh w-full overflow-hidden flex bg-canvas text-ink` (no window/body scrolling).
+  - Desktop sidebar: `no-print hidden lg:flex flex-col shrink-0 h-full min-h-0` (no `sticky`). Nav links scroll internally (`flex-1 min-h-0 overflow-y-auto overscroll-contain`); collapse toggle and collapsed 68 px state preserved.
+  - Main area: `flex-1 min-w-0 min-h-0 flex flex-col`.
+  - Header: `shrink-0 z-30 h-[60px]` (outside the scroll region, no `sticky` needed).
+  - New **sole page scroll container**: `#app-main-scroll` (`flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain`) wrapping `<main>`; main padding adjusted to `lg:px-8 lg:pt-5 lg:pb-8` so the summary has comfortable clearance under the header.
+- **`src/pages/BillingPage.tsx`**:
+  - Right summary is the grid item itself (`<aside aria-label="Live GST Invoice Summary">`) with `lg:sticky lg:top-4 lg:self-start lg:col-span-5 xl:col-span-4`, `max-h-[calc(100dvh-60px-4.5rem)]`, hidden below `lg`. Its nearest scroll container is `#app-main-scroll`, so `top-4` pins 16 px below the 60 px header; its middle body scrolls internally only if taller (`flex-1 min-h-0 overflow-y-auto`), while Settlement/Issue stays pinned at the bottom.
+  - Grid split changed to left `lg:col-span-7 xl:col-span-8`, right `lg:col-span-5 xl:col-span-4` for a readable summary at 1024 px.
+  - **Daily Gold & Silver Rates card + Rates Manager link moved into the left form column** (instead of spanning full width above the grid). The grid now starts right below the page title (~161 px), so the entire summary is visible from the first screen at 1024×768 and 1366×768 without waiting for a scroll. `DailyRatesCard` compact form uses a named container query (`@container/daily`, `@md/daily:grid-cols-[1fr_1fr_auto]`) so inputs/buttons reflow when the left column is narrow.
+  - Customer & Supply Details grid converted to container queries (`@container/customer`: 1 col mobile, 2 cols ≥320 px, 3 cols ≥512 px) so selects and dates are no longer truncated at 1024 px.
+  - **Collect Payment Receipt Now** card moved from the right column into the left form column (Payment Details), keeping all fields and logic; the right column now contains only the summary.
+  - Shared JSX for summary sections/header/settlement reused by both the desktop panel and mobile breakdown.
+  - Summary information hierarchy follows the required structure: **Weight Summary** (Gross, Stone, Net, Wastage if any, Billable, metal split), **Valuation** (Metal Value + conditional wastage/labour/stone/other/discounts), **GST Summary** (Taxable Subtotal, CGST/SGST or IGST, Total GST, Round Off), **Settlement** (Grand Total prominent, amount in words, Old Gold Exchange Credit, Advance on account, Paid Now, Balance Payable, Issue action). No cards inside cards.
+  - GST messaging fixed: badge shows **No Taxable Items** when no taxable value; **GST Excluded** only when taxable value exists and tax is zero; the “Add a jewellery item to compute GST.” note appears for empty bills and no misleading “GST excluded — CGST/SGST are ₹0.00” message is shown when there are no taxable items.
+  - **Mobile/tablet (<lg)**: compact fixed bottom total bar (`no-print lg:hidden fixed inset-x-0 bottom-0 z-40`) showing Grand Total, Balance Payable and a Breakdown toggle. The expanded panel (`#mobile-summary-breakdown`, max 72dvh) reuses the same Weight/Valuation/GST/Settlement content in a single continuous internal scroll area with the Issue button included and collapses back to the bar. Page root adds `pb-24 lg:pb-0` (96 px) so the collapsed bar never covers the last inputs/actions at max scroll. Tablet 768×1024 keeps summary access through this bar.
+- **All calculation formulas unchanged**: `src/lib/domain/valuation.ts` and its paise-safe GST engine remain the single source of truth.
+
+### Line-item field alignment & progressive disclosure (`src/components/billing/LineItemEditor.tsx`)
+- Root card uses `@container`; fields are arranged with **Tailwind v4 container queries** (not viewport breakpoints) in three labelled groups on a 12-column grid:
+  - **Item Information**: Description (`col-span-12 @lg:col-span-4`), Metal / Quality-Purity / HSN / HUID+Qty (`col-span-6 @lg:col-span-2`).
+  - **Weight & Valuation**: Gross, Stone, Net, Billable, Rate/g, Metal Value — six fields `col-span-6 @md:col-span-4 @xl:col-span-2`.
+  - **Charges & Tax**: Wastage/KDM, Labour/Making, Stone Charges, Other Charges, Item Discount, GST % / Mode — same 6-field responsive grid.
+- All controls share `h-9` height (combined inner selects are compact within a bordered composite group), labels shortened with full helper text moved to `title` tooltips, calculated boxes (`Net Wt`, `Billable Wt`, `Metal Value`) use the same height, and row gaps/heights are uniform.
+- Wastage/KDM and Labour/Making use compact composite controls (mode select + value input); GST uses composite rate input + mode select.
+- Manual combined override moved into progressive disclosure `<details>` labelled “Advanced: manual combined override” — all underlying inputs preserved.
+- Header item selector, saved-rate selector, move/duplicate/delete actions preserved.
+
+### Actual browser verification (Chromium DevTools, real app at `localhost:5173`, 3 items filled and live gold rate edited)
+Measured after final code (three items: Gold Necklace 22K, Gold Ring 18K, Silver Payal):
+| Viewport | Sidebar | Summary (pinned after scroll) | Horizontal overflow | Labels wrapping | Line-item control heights |
+|---|---|---|---|---|---|
+| 1920×1080 | `lg` aside top 0 / bottom 1080, stationary at every scroll step (`navTop = 0`) | sticky; 76→660 within 1080; initial in-flow 161→744 fully visible | none (doc/body/main `scrollWidth == clientWidth`) | 0 wrapped (all 16 px) | 36 px outer (34 px inner composite selects) |
+| 1440×900 | top 0 / bottom 900, stationary; collapse 248→68 px and back with no overflow | sticky; 76→660; initial 161→744 fully visible | none | 0 | 36 / 34 |
+| 1366×768 | top 0 / bottom 768, stationary | sticky; 76→673; initial 161→758 fully visible; Settlement footer pinned during internal scroll test | none | 0 | 36 / 34 |
+| 1024×768 | `lg` aside visible, top 0 / bottom 768, stationary | sticky; 76→673; initial 161→758 fully visible; 5/7 split gives readable summary | none | 0 | 36 / 34 |
+| 768×1024 | sidebar hidden (mobile drawer); no page overflow | desktop aside hidden; bottom total bar visible (top 969) | none | 0 | 36 / 34 |
+| 390×844 | sidebar hidden (drawer) | bottom bar at top 789/844; expanded breakdown top 206→789 (583 px) showing Weight/Valuation/GST/Settlement + Issue button, scrollable and collapsible | none | 0 | 36 / 34 |
+
+Additional verifications:
+- **Sticky/shell measurements**: at all four desktop viewports the sidebar `getBoundingClientRect().top` stayed `0` and the header stayed `60 px` tall while `#app-main-scroll` was scrolled through 0/30/60/100% of its height; `window.scrollY` stayed `0` (no nested page scroll). At 1366 and 1024 the summary `top` stayed `76` (16 px below header) even at maximum scroll; no summary internal overflow was needed at these viewports (`bodyClientH == bodyScrollH`), and the footer stayed pinned in the forced-scroll check.
+- **Live rate update**: changing first item’s Rate/g from 7200 → 8500 updated Grand Total ₹1,26,642.00 → ₹1,41,705.00 on desktop and updated the mobile total bar on 390 px; restored to 7200 after test.
+- **Empty state**: no-taxable summary showed `No Taxable Items`, “Add a jewellery item to compute GST.”, Balance Payable ₹0.00, and no false “GST excluded” messaging; desktop bar hidden.
+- **Mobile clearance**: at 390×844 max scroll the bottom bar (top 789) does not cover any inputs/buttons; page 96 px bottom padding leaves clearance for the last card. Expanded breakdown sections: WEIGHT SUMMARY, VALUATION, GST SUMMARY, SETTLEMENT; Issue button present; collapses cleanly.
+- **Print overlay**: issued invoice `INV/APTS-03/002` opened the print overlay correctly with the new shell on desktop (1440×900, sheet 794×1193 px, full height inside overlay) and mobile (390×844); overlay scrolls without horizontal overflow.
+- Screenshots saved of initial and mid-scroll desktop views (1366, 1440, 1024), tablet (768), mobile collapsed/expanded (390) and print modal.
+
+### Files modified this round (commit `c789b7a`)
+- `src/components/layout/AppShell.tsx` — fixed-viewport shell, stationary sidebar, fixed header, `#app-main-scroll` workspace scroll region.
+- `src/pages/BillingPage.tsx` — sticky grid aside, shared summary hierarchy, moved rates/customer/payment cards, mobile bottom bar + expandable breakdown, container-responsive customer card, GST/excluded messaging.
+- `src/components/billing/LineItemEditor.tsx` — container-query 12-col line-item grid, consistent heights, compact composite charge controls, advanced override disclosure.
+- `src/components/rates/DailyRatesCard.tsx` — compact named-container form layout, shorter compact labels.
+- `src/index.css` — `overflow-x: clip` on html/body.
+
+### Tests executed
+- `npx tsc --noEmit` — clean.
+- `npm test -- --run` — **109/109 passing across 11 files**.
+- `npm run build` — production build succeeds (only the pre-existing chunk-size warning).
+- Browser checks as listed in the verification table above.
+
+---
+
 ## Master GST Engine Audit, Sticky Summary & Invoice Full-View Fix (2027-01-01)
 
 ### Audit conclusion — single calculation engine already in place

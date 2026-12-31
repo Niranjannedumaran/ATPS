@@ -197,6 +197,25 @@ export const BillingPage: React.FC = () => {
     db.settings.panWarningEnabled
   );
 
+  // Existing unallocated advance / on-account money for the chosen customer.
+  const existingAdvance = useMemo(() => {
+    if (!customerId) return 0;
+    return db.receipts
+      .filter((r) => r.customerId === customerId && r.status === 'valid')
+      .reduce(
+        (sum, r) =>
+          sum +
+          Math.max(
+            0,
+            r.amountReceived - r.allocations.reduce((a, x) => a + x.allocatedAmount, 0)
+          ),
+        0
+      );
+  }, [db.receipts, customerId]);
+
+  const paidNowEffective = collectNow && Number.isFinite(paidNow) ? Math.max(0, paidNow) : 0;
+  const balancePayable = Math.max(0, valuation.grandTotal - paidNowEffective);
+
   /**
    * Effective tax rate represented by a CGST/SGST/IGST amount over the taxable
    * base. Returns null while the bill has no taxable value so a blank bill
@@ -598,62 +617,95 @@ export const BillingPage: React.FC = () => {
               )}
             </CardHeader>
             {exchange.enabled && (
-              <CardBody className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-                <Field label="Old Wt (g)">
-                  <Input
-                    type="number"
-                    step="0.001"
-                    min="0"
-                    value={exchange.grossWeight || ''}
-                    onChange={(e) =>
-                      setExchange((ex) => ({ ...ex, grossWeight: parseNumberInput(e.target.value) }))
-                    }
-                  />
-                </Field>
-                <Field label="Touch %">
-                  <Input
-                    type="number"
-                    step="0.1"
-                    min="0"
-                    max="100"
-                    value={exchange.touchPercent || ''}
-                    onChange={(e) =>
-                      setExchange((ex) => ({ ...ex, touchPercent: parseNumberInput(e.target.value) }))
-                    }
-                    placeholder="0"
-                  />
-                </Field>
-                <Field label="Rate / g (₹)">
-                  <Input
-                    type="number"
-                    min="0"
-                    value={exchange.ratePerGram || ''}
-                    onChange={(e) =>
-                      setExchange((ex) => ({ ...ex, ratePerGram: parseNumberInput(e.target.value) }))
-                    }
-                  />
-                </Field>
-                <Field label="Deduction (₹)">
-                  <Input
-                    type="number"
-                    min="0"
-                    value={exchange.deductionAmount || ''}
-                    onChange={(e) =>
-                      setExchange((ex) => ({ ...ex, deductionAmount: parseNumberInput(e.target.value) }))
-                    }
-                  />
-                </Field>
-                <Field label="Tax Treatment">
-                  <Select
-                    value={exchange.taxTreatment}
-                    onChange={(e) =>
-                      setExchange((ex) => ({ ...ex, taxTreatment: e.target.value as ExchangeTaxTreatment }))
-                    }
-                  >
-                    <option value="after_gst">Deduct After GST</option>
-                    <option value="before_gst">Deduct Before GST</option>
-                  </Select>
-                </Field>
+              <CardBody className="space-y-3">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <Field label="Old Wt (g)">
+                    <Input
+                      type="number"
+                      step="0.001"
+                      min="0"
+                      value={exchange.grossWeight || ''}
+                      onChange={(e) =>
+                        setExchange((ex) => ({ ...ex, grossWeight: parseNumberInput(e.target.value) }))
+                      }
+                    />
+                  </Field>
+                  <Field label="Touch %">
+                    <Input
+                      type="number"
+                      step="0.1"
+                      min="0"
+                      max="100"
+                      value={exchange.touchPercent || ''}
+                      onChange={(e) =>
+                        setExchange((ex) => ({ ...ex, touchPercent: parseNumberInput(e.target.value) }))
+                      }
+                      placeholder="0"
+                    />
+                  </Field>
+                  <Field label="Rate / g (₹)">
+                    <Input
+                      type="number"
+                      min="0"
+                      value={exchange.ratePerGram || ''}
+                      onChange={(e) =>
+                        setExchange((ex) => ({ ...ex, ratePerGram: parseNumberInput(e.target.value) }))
+                      }
+                    />
+                  </Field>
+                  <Field label="Deduction (₹)">
+                    <Input
+                      type="number"
+                      min="0"
+                      value={exchange.deductionAmount || ''}
+                      onChange={(e) =>
+                        setExchange((ex) => ({ ...ex, deductionAmount: parseNumberInput(e.target.value) }))
+                      }
+                    />
+                  </Field>
+                </div>
+
+                {/* Old gold is a settlement/credit by default, NOT a GST discount.
+                    The pre-GST mode is an explicit accountant-configurable exception. */}
+                <details className="group rounded-lg border border-line bg-subtle/40 px-3 py-2">
+                  <summary className="cursor-pointer list-none text-[11px] font-semibold text-ink-secondary flex items-center justify-between gap-2">
+                    <span>
+                      GST / Settlement treatment:{' '}
+                      <span className={exchange.taxTreatment === 'after_gst' ? 'text-success' : 'text-warning'}>
+                        {exchange.taxTreatment === 'after_gst'
+                          ? 'Credit applied AFTER GST (recommended)'
+                          : 'Reduce taxable value BEFORE GST (advanced)'}
+                      </span>
+                    </span>
+                    <span className="text-ink-muted group-open:rotate-180 transition-transform">▾</span>
+                  </summary>
+                  <div className="mt-2.5 space-y-2">
+                    <Field label="Tax Treatment (auditable)">
+                      <Select
+                        value={exchange.taxTreatment}
+                        onChange={(e) =>
+                          setExchange((ex) => ({
+                            ...ex,
+                            taxTreatment: e.target.value as ExchangeTaxTreatment,
+                          }))
+                        }
+                      >
+                        <option value="after_gst">
+                          After GST — old gold is a payment/credit, GST charged fully on new jewellery
+                        </option>
+                        <option value="before_gst">
+                          Before GST — reduce taxable value (only if your accountant confirms this treatment)
+                        </option>
+                      </Select>
+                    </Field>
+                    <p className="text-[10.5px] leading-relaxed text-ink-muted">
+                      For an individual customer exchanging personal old jewellery, the old-gold purchase and
+                      the new jewellery sale are normally separate considerations, so the exchange credit is
+                      applied <strong>after</strong> GST and shown under Settlement. The Before-GST option is
+                      retained only for a documented, accountant-approved scheme and is recorded on the invoice.
+                    </p>
+                  </div>
+                </details>
               </CardBody>
             )}
           </Card>
@@ -696,9 +748,19 @@ export const BillingPage: React.FC = () => {
               </Badge>
             </div>
             <CardBody className="p-4 space-y-2.5 text-xs tabular-nums lg:flex-1 lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain">
-              <div className="flex justify-between text-ink-secondary">
-                <span>Total Net Weight</span>
-                <span className="font-semibold text-ink">{valuation.totalNetWeight.toFixed(3)} g</span>
+              <div className="grid grid-cols-3 gap-1.5 rounded-lg bg-subtle/60 px-2.5 py-2 text-center">
+                <div>
+                  <div className="text-[9px] uppercase tracking-wide text-ink-muted">Gross</div>
+                  <div className="text-[11px] font-bold text-ink tabular-nums">{valuation.totalGrossWeight.toFixed(3)}</div>
+                </div>
+                <div>
+                  <div className="text-[9px] uppercase tracking-wide text-ink-muted">Stone</div>
+                  <div className="text-[11px] font-bold text-ink tabular-nums">{valuation.totalStoneWeight.toFixed(3)}</div>
+                </div>
+                <div>
+                  <div className="text-[9px] uppercase tracking-wide text-ink-muted">Net</div>
+                  <div className="text-[11px] font-bold text-ink tabular-nums">{valuation.totalNetWeight.toFixed(3)}</div>
+                </div>
               </div>
               {valuation.totalWastageWeight > 0 && (
                 <div className="flex justify-between text-ink-secondary">
@@ -731,18 +793,30 @@ export const BillingPage: React.FC = () => {
                 <span>Metal Value</span>
                 <span>{formatINR(valuation.totalGoldValue)}</span>
               </div>
-              <div className="flex justify-between text-ink-secondary">
-                <span>Wastage / KDM</span>
-                <span>{formatINR(valuation.totalWastage)}</span>
-              </div>
-              <div className="flex justify-between text-ink-secondary">
-                <span>Labour / Making</span>
-                <span>{formatINR(valuation.totalLabour)}</span>
-              </div>
-              <div className="flex justify-between text-ink-secondary">
-                <span>Stone + Other Charges</span>
-                <span>{formatINR(valuation.totalStoneCharges + valuation.totalOtherCharges)}</span>
-              </div>
+              {valuation.totalWastage > 0 && (
+                <div className="flex justify-between text-ink-secondary">
+                  <span>Wastage / KDM</span>
+                  <span>{formatINR(valuation.totalWastage)}</span>
+                </div>
+              )}
+              {valuation.totalLabour > 0 && (
+                <div className="flex justify-between text-ink-secondary">
+                  <span>Labour / Making</span>
+                  <span>{formatINR(valuation.totalLabour)}</span>
+                </div>
+              )}
+              {(valuation.totalStoneCharges + valuation.totalOtherCharges) > 0 && (
+                <div className="flex justify-between text-ink-secondary">
+                  <span>Stone + Other Charges</span>
+                  <span>{formatINR(valuation.totalStoneCharges + valuation.totalOtherCharges)}</span>
+                </div>
+              )}
+              {valuation.totalItemDiscounts > 0 && (
+                <div className="flex justify-between text-danger">
+                  <span>Item Discounts</span>
+                  <span>-{formatINR(valuation.totalItemDiscounts)}</span>
+                </div>
+              )}
               {valuation.invoiceDiscount > 0 && (
                 <div className="flex justify-between text-danger">
                   <span>Invoice Discount</span>
@@ -810,12 +884,6 @@ export const BillingPage: React.FC = () => {
                   {formatINR(valuation.totalTax)}
                 </span>
               </div>
-              {exchange.enabled && (
-                <div className="flex justify-between text-gold font-medium">
-                  <span>Old Gold Exchange</span>
-                  <span>-{formatINR(valuation.exchangeAssessedValue)}</span>
-                </div>
-              )}
               <div className="flex justify-between text-ink-muted">
                 <span>Round Off</span>
                 <span>{formatINR(valuation.roundOff)}</span>
@@ -827,6 +895,41 @@ export const BillingPage: React.FC = () => {
               <p className="text-[11px] text-ink-muted italic leading-snug">
                 {amountToIndianWords(valuation.grandTotal)}
               </p>
+
+              {/* Settlement: credits and final payable — all from the same engine result */}
+              <div className="rounded-lg border border-line bg-subtle/40 px-2.5 py-2 space-y-1">
+                <div className="text-[9px] font-bold uppercase tracking-[0.14em] text-ink-muted">
+                  Settlement
+                </div>
+                {exchange.enabled && valuation.exchangeAssessedValue > 0 && (
+                  <div className="flex justify-between text-[11px] text-gold font-semibold">
+                    <span>Old Gold Exchange Credit</span>
+                    <span>-{formatINR(valuation.exchangeAssessedValue)}</span>
+                  </div>
+                )}
+                {existingAdvance > 0 && (
+                  <div
+                    className="flex justify-between text-[11px] text-ink-secondary"
+                    title="Customer's unallocated advance. It is not auto-applied to this new bill; use Settle Outstanding after invoicing to allocate it."
+                  >
+                    <span>Advance on Account (not auto-applied)</span>
+                    <span>{formatINR(existingAdvance)}</span>
+                  </div>
+                )}
+                {paidNowEffective > 0 && (
+                  <div className="flex justify-between text-[11px] text-success font-semibold">
+                    <span>Paid Now ({payMethod.replace('_', ' ')})</span>
+                    <span>-{formatINR(paidNowEffective)}</span>
+                  </div>
+                )}
+                <div className="flex justify-between items-center border-t border-line pt-1.5 text-sm font-extrabold">
+                  <span className="text-ink">Balance Payable</span>
+                  <span className={balancePayable > 0 ? 'text-danger' : 'text-success'}>
+                    {formatINR(balancePayable)}
+                  </span>
+                </div>
+              </div>
+
               {valuation.totalTax <= 0 && (
                 <p className="flex items-center gap-1 text-[10.5px] font-semibold text-success not-italic">
                   <CheckCircle2 className="w-3.5 h-3.5" />

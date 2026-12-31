@@ -31,6 +31,7 @@ import { useCrm } from '@/context/CrmContext';
 import { Badge, Button, Card, CardBody, CardHeader, CardTitle, EmptyState, PageHeader } from '@/components/ui/Primitives';
 import { formatINR } from '@/lib/domain/money';
 import { receiptPaymentParts } from '@/lib/domain/payments';
+import { metalTypeLabel, metalSortRank } from '@/lib/domain/display';
 import { formatDateIN, formatDateTimeIN, todayISO } from '@/lib/utils';
 
 type RangeKey = '7d' | '30d' | 'month' | 'all';
@@ -250,14 +251,23 @@ export const DashboardPage: React.FC = () => {
                 No rates configured yet. Enter today’s rates manually in Gold &amp; Silver Rates.
               </span>
             ) : (
-              db.metalRates.map((r) => (
-                <div key={r.id} className="flex items-center gap-1.5 text-xs">
-                  <Badge tone="gold">{r.qualityLabel}</Badge>
-                  <span className="font-semibold text-ink tabular-nums">
-                    {formatINR(r.ratePerGram, { decimals: 0 })}/g
-                  </span>
-                </div>
-              ))
+              [...db.metalRates]
+                .sort(
+                  (a, b) =>
+                    metalSortRank(a.metalType) - metalSortRank(b.metalType) ||
+                    b.ratePerGram - a.ratePerGram
+                )
+                .map((r) => (
+                  <div key={r.id} className="flex items-center gap-1.5 text-xs">
+                    <Badge tone={r.metalType === 'gold' ? 'gold' : r.metalType === 'silver' ? 'neutral' : 'info'}>
+                      {metalTypeLabel(r.metalType)}
+                    </Badge>
+                    <span className="font-medium text-ink-secondary">{r.qualityLabel}</span>
+                    <span className="font-bold text-ink tabular-nums">
+                      {formatINR(r.ratePerGram, { decimals: 0 })}/g
+                    </span>
+                  </div>
+                ))
             )}
           </div>
           <Button variant="ghost" size="sm" onClick={() => setActivePage('rates')}>

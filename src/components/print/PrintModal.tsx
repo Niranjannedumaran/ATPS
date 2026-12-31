@@ -255,9 +255,9 @@ export const PrintOverlays: React.FC = () => {
     : [];
 
   return (
-    <div className="print-overlay-root fixed inset-0 z-50 bg-black/65 overflow-y-auto flex flex-col items-center p-4 sm:p-8 print:static print:bg-white print:p-0 print:block">
+    <div className="print-overlay-root fixed inset-0 z-50 bg-black/70 overflow-y-auto overflow-x-hidden overscroll-contain [-webkit-overflow-scrolling:touch] flex flex-col items-center px-3 py-4 sm:px-6 sm:py-6 print:static print:overflow-visible print:bg-white print:p-0 print:block">
       {/* Toolbar (hidden when printing) */}
-      <div className="no-print sticky top-0 z-10 w-full max-w-[210mm] flex flex-wrap items-center justify-between gap-2.5 bg-surface border border-line rounded-xl px-4 py-2.5 mb-4 shadow-lg">
+      <div className="no-print sticky top-0 z-10 shrink-0 w-full max-w-[210mm] mx-auto flex flex-wrap items-center justify-between gap-2.5 bg-surface border border-line rounded-xl px-4 py-2.5 mb-4 shadow-lg">
         <div className="text-xs sm:text-sm font-semibold text-ink">
           {invoice
             ? `${invoice.invoiceNumber} (${paperSize} GST Invoice)`
@@ -340,7 +340,7 @@ export const PrintOverlays: React.FC = () => {
         !db.settings.publicPortalUrl?.trim() &&
         typeof window !== 'undefined' &&
         (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') && (
-          <div className="no-print w-full max-w-[210mm] mb-3 rounded-lg border border-warning/40 bg-warning-soft px-4 py-2 text-xs text-warning">
+          <div className="no-print shrink-0 w-full max-w-[210mm] mx-auto mb-3 rounded-lg border border-warning/40 bg-warning-soft px-4 py-2 text-xs text-warning">
             <strong>Phone QR Notice:</strong> You are on <code>localhost</code>, which phones cannot reach. Print from your <strong>Vercel URL</strong> (<code>https://...vercel.app</code>) or set <strong>Settings → Public Portal / LAN URL</strong> so phones open the bill immediately.
           </div>
         )}
@@ -350,7 +350,7 @@ export const PrintOverlays: React.FC = () => {
          ==================================================================== */}
       {invoice && (
         <div
-          className={`print-sheet w-full ${sheetMaxWidth} bg-white text-slate-900 shadow-2xl font-sans text-[11px] leading-snug border border-slate-200 overflow-hidden`}
+          className={`print-sheet shrink-0 w-full ${sheetMaxWidth} mx-auto bg-white text-slate-900 shadow-2xl font-sans text-[11px] leading-snug border border-slate-200 overflow-hidden`}
         >
           {/* Brand accent bar */}
           <div className="h-1.5 bg-gradient-to-r from-[#0c3b4e] via-[#155873] to-[#c5a059]" />
@@ -866,7 +866,7 @@ export const PrintOverlays: React.FC = () => {
          ==================================================================== */}
       {receipt && (
         <div
-          className={`print-sheet w-full ${sheetMaxWidth} bg-white text-slate-900 shadow-2xl font-sans text-[11px] leading-snug border border-slate-200 overflow-hidden`}
+          className={`print-sheet shrink-0 w-full ${sheetMaxWidth} mx-auto bg-white text-slate-900 shadow-2xl font-sans text-[11px] leading-snug border border-slate-200 overflow-hidden`}
         >
           {/* Brand accent bar */}
           <div className="h-1.5 bg-gradient-to-r from-[#0c3b4e] via-[#155873] to-[#c5a059]" />

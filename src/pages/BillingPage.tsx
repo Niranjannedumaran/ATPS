@@ -197,11 +197,19 @@ export const BillingPage: React.FC = () => {
     db.settings.panWarningEnabled
   );
 
-  /** Effective tax rate represented by a CGST/SGST/IGST amount over the taxable base. */
-  const gstRateLabel = (taxPart: number): string => {
-    if (valuation.taxableSubtotal <= 0 || taxPart <= 0) return '0';
+  /**
+   * Effective tax rate represented by a CGST/SGST/IGST amount over the taxable
+   * base. Returns null while the bill has no taxable value so a blank bill
+   * doesn't misleadingly read "0%" for a configured 3% rate.
+   */
+  const gstRateLabel = (taxPart: number): string | null => {
+    if (valuation.taxableSubtotal <= 0 || taxPart <= 0) return null;
     const pct = (taxPart / valuation.taxableSubtotal) * 100;
     return (Math.round(pct * 100) / 100).toString();
+  };
+  const gstLabel = (name: 'CGST' | 'SGST' | 'IGST', part: number) => {
+    const rate = gstRateLabel(part);
+    return rate ? `${name} @ ${rate}%` : name;
   };
 
   /** Apply one GST rate to every line (0 = exclude GST from the whole bill). */
@@ -386,9 +394,9 @@ export const BillingPage: React.FC = () => {
         </button>
       </div>
 
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* LEFT: Entry Form */}
-        <div className="xl:col-span-8 space-y-4">
+        <div className="lg:col-span-8 space-y-4">
           <Card>
             <CardHeader>
               <CardTitle>Customer &amp; Supply Details</CardTitle>
@@ -674,10 +682,10 @@ export const BillingPage: React.FC = () => {
         </div>
 
         {/* RIGHT: Live Invoice Preview & Payment.
-            The whole column is a capped sticky scrollport so the GST / grand-total
-            footer can stay pinned while the item list is long. */}
-        <div className="xl:col-span-4 space-y-4 xl:sticky xl:top-[72px] xl:max-h-[calc(100vh-88px)] xl:overflow-y-auto xl:overscroll-contain xl:pr-1">
-          <Card className="border-brand/25">
+            On desktop this is a fixed-height sticky panel: the summary body scrolls
+            internally while the GST / grand-total footer stays permanently visible. */}
+        <div className="lg:col-span-4 flex flex-col gap-4 lg:sticky lg:top-[68px] lg:h-[calc(100vh-84px)]">
+          <Card className="border-brand/25 flex flex-col lg:flex-1 lg:min-h-0">
             <div className="bg-brand text-white px-4 py-3 flex items-center justify-between rounded-t-xl">
               <div>
                 <div className="text-xs font-semibold">{db.settings.shopName}</div>
@@ -687,7 +695,7 @@ export const BillingPage: React.FC = () => {
                 {valuation.totalTax > 0 ? (isIntra ? 'CGST + SGST' : 'IGST') : 'GST Excluded'}
               </Badge>
             </div>
-            <CardBody className="p-4 space-y-2.5 text-xs tabular-nums">
+            <CardBody className="p-4 space-y-2.5 text-xs tabular-nums lg:flex-1 lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain">
               <div className="flex justify-between text-ink-secondary">
                 <span>Total Net Weight</span>
                 <span className="font-semibold text-ink">{valuation.totalNetWeight.toFixed(3)} g</span>
@@ -749,8 +757,8 @@ export const BillingPage: React.FC = () => {
               )}
             </CardBody>
 
-            {/* PINNED GST + TOTAL FOOTER — stays visible while the bill is long */}
-            <div className="xl:sticky xl:bottom-0 z-10 rounded-b-xl border-t border-line bg-surface/95 backdrop-blur px-4 py-3 space-y-1.5 text-xs tabular-nums shadow-[0_-14px_26px_-20px_rgba(12,59,78,0.6)]">
+            {/* GST + TOTAL FOOTER — fixed flex child, always visible (never scrolls away) */}
+            <div className="shrink-0 rounded-b-xl border-t border-line bg-surface px-4 py-3 space-y-1.5 text-xs tabular-nums shadow-[0_-10px_24px_-20px_rgba(12,59,78,0.55)]">
               <div className="flex items-center justify-between gap-2 pb-1.5 mb-0.5 border-b border-dashed border-line">
                 <span className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-ink-muted">
                   GST on all items
@@ -782,17 +790,17 @@ export const BillingPage: React.FC = () => {
               {isIntra ? (
                 <>
                   <div className="flex justify-between text-ink-secondary">
-                    <span>CGST @ {gstRateLabel(valuation.cgstTotal)}%</span>
+                    <span>{gstLabel('CGST', valuation.cgstTotal)}</span>
                     <span>{formatINR(valuation.cgstTotal)}</span>
                   </div>
                   <div className="flex justify-between text-ink-secondary">
-                    <span>SGST @ {gstRateLabel(valuation.sgstTotal)}%</span>
+                    <span>{gstLabel('SGST', valuation.sgstTotal)}</span>
                     <span>{formatINR(valuation.sgstTotal)}</span>
                   </div>
                 </>
               ) : (
                 <div className="flex justify-between text-ink-secondary">
-                  <span>IGST @ {gstRateLabel(valuation.igstTotal)}%</span>
+                  <span>{gstLabel('IGST', valuation.igstTotal)}</span>
                   <span>{formatINR(valuation.igstTotal)}</span>
                 </div>
               )}
@@ -832,7 +840,7 @@ export const BillingPage: React.FC = () => {
           </Card>
 
           {/* Optional Immediate Receipt */}
-          <Card>
+          <Card className="shrink-0">
             <CardHeader>
               <label className="flex items-center gap-2 text-xs font-semibold text-ink cursor-pointer">
                 <input
@@ -890,10 +898,6 @@ export const BillingPage: React.FC = () => {
               </CardBody>
             )}
           </Card>
-
-          <Button variant="gold" size="lg" className="w-full" onClick={handleIssueInvoice}>
-            <CheckCircle2 className="w-4 h-4" /> Issue GST Invoice &amp; Print
-          </Button>
         </div>
       </div>
 

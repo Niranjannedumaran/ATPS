@@ -1,5 +1,14 @@
 # ChangedItems.md — R.JewelleryShopCRM (APTS Jewellers)
 
+## One-Page Print Layout for Invoices up to 3 Items (2027-01-01)
+
+- Tightened printed invoice spacing in `src/components/print/PrintModal.tsx` with print-only padding/overflow overrides (header, customer block, item table wrapper, weight summary, amount in words, bank/totals section, declaration and footer).
+- Added scoped print CSS in `src/index.css` for `.print-invoice-sheet`: compact table-cell padding and `zoom: 0.88` so the full GST invoice (items + totals + bank/QR + declaration + signature) fits on a single A4 page for up to 3 items.
+- Longer invoices (4+ items) still paginate naturally to the next page; table headers repeat via the existing print engine.
+- Verified with headless Chrome `Page.printToPDF` on a real invoice: **1–3 items → 1 page; 4–6 items → 2 pages** (emulated 3-item print height 1033 px vs 1077 px A4 content height).
+
+---
+
 ## Full Functional, Logical, Calculation & Flow Bug Audit (2027-01-01)
 
 ### Calculation & billing fixes

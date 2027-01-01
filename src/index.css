@@ -181,6 +181,24 @@ html.dark {
     zoom: 0.9;
   }
 
+  /* Compact table rows and a slightly smaller fit so invoices with up to
+     3 items (including declaration and signature) fit on a single A4 page.
+     Longer item lists still flow to the next page naturally. */
+  .print-sheet.print-invoice-sheet {
+    zoom: 0.88;
+  }
+
+  .print-invoice-sheet table td,
+  .print-invoice-sheet table th {
+    padding-top: 2px !important;
+    padding-bottom: 2px !important;
+  }
+
+  .print-invoice-sheet thead th {
+    padding-top: 4px !important;
+    padding-bottom: 4px !important;
+  }
+
   /* Never force the whole (possibly multi-page) sheet onto one page; only
      compact blocks are kept together. */
   .print-break-avoid {

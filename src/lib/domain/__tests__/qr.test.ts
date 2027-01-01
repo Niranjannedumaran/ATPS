@@ -37,6 +37,12 @@ describe('Secure Digital Customer QR System', () => {
       valid: false,
       reason: 'expired',
     });
+    // Malformed expiry must fail closed instead of never expiring.
+    expect(isTokenValid({ status: 'active', expiresAt: 'not-a-date' })).toEqual({
+      valid: false,
+      reason: 'expired',
+    });
+    expect(isTokenValid({ status: 'active', expiresAt: '' })).toEqual({ valid: true });
   });
 
   it('masks registered phone numbers cleanly before OTP verification', () => {

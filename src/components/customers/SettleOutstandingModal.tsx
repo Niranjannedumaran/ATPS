@@ -14,6 +14,7 @@ import {
 import { formatINR } from '@/lib/domain/money';
 import { formatDateIN, parseNumberInput, todayISO } from '@/lib/utils';
 import {
+  computeCustomerAdvance,
   computeSettlementAllocations,
   type PaymentMethod,
   type SettlementPlan,
@@ -44,7 +45,7 @@ export const SettleOutstandingModal: React.FC<SettleOutstandingModalProps> = ({
   customerId,
   invoiceId,
 }) => {
-  const { db, settleOutstanding } = useCrm();
+  const { db, settleOutstanding, allocateAdvanceToOutstanding } = useCrm();
   const toast = useToast();
 
   const [mode, setMode] = useState<SettleMode>('full');
@@ -74,6 +75,27 @@ export const SettleOutstandingModal: React.FC<SettleOutstandingModalProps> = ({
     () => openInvoices.reduce((sum, inv) => sum + inv.balanceDue, 0),
     [openInvoices]
   );
+
+  const availableAdvance = useMemo(
+    () => (customerId ? computeCustomerAdvance(db.receipts, customerId) : 0),
+    [db.receipts, customerId]
+  );
+
+  const handleApplyAdvance = () => {
+    if (!customerId) return;
+    const res = allocateAdvanceToOutstanding(customerId, invoiceId);
+    if (!res.ok) {
+      toast.error(res.error || 'Could not apply advance credit.');
+      return;
+    }
+    const remaining = Math.max(0, (res.remainingOutstanding ?? 0));
+    toast.success(
+      remaining <= 0.001
+        ? `Applied ${formatINR(res.allocatedAmount ?? 0)} advance across ${res.invoiceCount ?? 0} invoice(s). Outstanding cleared.`
+        : `Applied ${formatINR(res.allocatedAmount ?? 0)} advance across ${res.invoiceCount ?? 0} invoice(s); ${formatINR(remaining)} still due.`
+    );
+    if (remaining <= 0.001) onClose();
+  };
 
   // Live allocation plan. In full mode amount is omitted; in partial mode the
   // raw input is parsed so blank/invalid states can be surfaced without forcing 0.
@@ -209,6 +231,22 @@ export const SettleOutstandingModal: React.FC<SettleOutstandingModalProps> = ({
         </div>
       ) : (
         <form onSubmit={handleSubmit} className="space-y-4">
+          {availableAdvance > 0 && (
+            <div className="rounded-lg border border-gold/40 bg-gold-soft/40 px-3.5 py-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="text-xs text-ink">
+                <div className="font-semibold">
+                  Available advance credit: {formatINR(availableAdvance)}
+                </div>
+                <div className="text-[11px] text-ink-muted">
+                  Apply existing unallocated receipts to these invoice(s) before collecting new money.
+                </div>
+              </div>
+              <Button type="button" variant="outline" size="sm" onClick={handleApplyAdvance}>
+                Apply Advance Credit
+              </Button>
+            </div>
+          )}
+
           <div className="rounded-lg border border-line bg-subtle/40 p-3.5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>

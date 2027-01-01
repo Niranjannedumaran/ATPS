@@ -65,7 +65,7 @@ import { mergeDatabaseStates } from '@/lib/domain/backup';
 import { validateCustomerProfile } from '@/lib/domain/customerValidation';
 import { normalizeStars, validateStarPatch } from '@/lib/domain/customerRatings';
 import { addPaise, formatINR, fromPaise, roundGrams, subPaise, toPaise } from '@/lib/domain/money';
-import { generateOpaqueQrToken } from '@/lib/domain/qr';
+import { generateOpaqueQrToken, isTokenValid } from '@/lib/domain/qr';
 import {
   assignMissingItemRefs,
   buildCustomerDocumentNumber,
@@ -975,6 +975,9 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // --- Settings & Admins ---
   const updateSettings = useCallback(
     (patch: Partial<ShopSettings>) => {
+      if (!hasPermission('manage_settings')) {
+        return;
+      }
       commit((prev) => {
         const nextSettings = { ...prev.settings, ...patch, updatedAt: nowISO() };
         return {
@@ -994,13 +997,24 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         };
       });
     },
-    [commit, activeAdmin]
+    [commit, activeAdmin, hasPermission]
   );
 
   const updateAdminProfile = useCallback(
     async (adminId: string, patch: Partial<AdminProfile>) => {
+      if (!hasPermission('manage_admins')) {
+        return { ok: false, error: 'Your administrator role does not have permission to manage admins.' };
+      }
       const target = dbRef.current.admins.find((a) => a.id === adminId);
       if (!target) return { ok: false, error: 'Administrator not found.' };
+
+      const actorIsOwner = Boolean(activeAdmin?.isOwner || activeAdmin?.role === 'owner');
+      if (!actorIsOwner && (target.isOwner || target.role === 'owner')) {
+        return { ok: false, error: 'Only an owner can modify an owner account.' };
+      }
+      if (!actorIsOwner && patch.role === 'owner') {
+        return { ok: false, error: 'Only an owner can grant owner access.' };
+      }
 
       const nextPatch: Partial<AdminProfile> = { ...patch };
       const username = (nextPatch.username ?? target.username).trim().toLowerCase();
@@ -1051,12 +1065,15 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }));
       return { ok: true };
     },
-    [commit, activeAdmin]
+    [commit, activeAdmin, hasPermission]
   );
 
   // --- Customers ---
   const addCustomer: CrmContextValue['addCustomer'] = useCallback(
     (input) => {
+      if (!hasPermission('create')) {
+        return { ok: false, error: 'Your administrator role does not have permission to create customers.' };
+      }
       const checked = validateCustomerProfile(input);
       if (!checked.ok) return { ok: false, error: checked.error };
       const clean = checked.value;
@@ -1127,11 +1144,14 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           : undefined,
       };
     },
-    [commit, activeAdmin]
+    [commit, activeAdmin, hasPermission]
   );
 
   const updateCustomer: CrmContextValue['updateCustomer'] = useCallback(
     (id, patch) => {
+      if (!hasPermission('edit')) {
+        return { ok: false, error: 'Your administrator role does not have permission to edit customers.' };
+      }
       const target = dbRef.current.customers.find((c) => c.id === id);
       if (!target) return { ok: false, error: 'Customer not found.' };
 
@@ -1184,11 +1204,14 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
       return { ok: true };
     },
-    [commit, activeAdmin]
+    [commit, activeAdmin, hasPermission]
   );
 
   const rateCustomer: CrmContextValue['rateCustomer'] = useCallback(
     (customerId, ratings) => {
+      if (!hasPermission('edit')) {
+        return { ok: false, error: 'Your administrator role does not have permission to rate customers.' };
+      }
       const target = dbRef.current.customers.find((c) => c.id === customerId);
       if (!target) return { ok: false, error: 'Customer not found.' };
       const starError = validateStarPatch(ratings);
@@ -1236,11 +1259,12 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
       return { ok: true };
     },
-    [commit, activeAdmin]
+    [commit, activeAdmin, hasPermission]
   );
 
   const archiveCustomer = useCallback(
     (id: string, archived: boolean) => {
+      if (!hasPermission('edit')) return;
       commit((prev) => ({
         ...prev,
         customers: prev.customers.map((c) =>
@@ -1255,12 +1279,12 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }),
       }));
     },
-    [commit, activeAdmin]
+    [commit, activeAdmin, hasPermission]
   );
 
   const addCustomerNote = useCallback(
     (customerId: string, noteType: CustomerNote['noteType'], content: string, followUpDate?: string) => {
-      if (!content.trim()) return;
+      if (!hasPermission('create') || !content.trim()) return;
       commit((prev) => {
         const ts = nowISO();
         const note: CustomerNote = {
@@ -1288,11 +1312,12 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         };
       });
     },
-    [commit, activeAdmin]
+    [commit, activeAdmin, hasPermission]
   );
 
   const toggleNoteComplete = useCallback(
     (noteId: string, completed: boolean) => {
+      if (!hasPermission('edit')) return;
       commit((prev) => ({
         ...prev,
         customerNotes: prev.customerNotes.map((n) =>
@@ -1302,7 +1327,7 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ),
       }));
     },
-    [commit]
+    [commit, hasPermission]
   );
 
   // --- Products & Inventory ---
@@ -1345,6 +1370,9 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const addProduct: CrmContextValue['addProduct'] = useCallback(
     (input) => {
+      if (!hasPermission('create')) {
+        return { ok: false, error: 'Your administrator role does not have permission to create products.' };
+      }
       if (!input.name.trim()) return { ok: false, error: 'Product name is required.' };
       const productErr = validateProductNumbers(input);
       if (productErr) return { ok: false, error: productErr };
@@ -1398,11 +1426,14 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
       return { ok: true, product: created };
     },
-    [commit, activeAdmin]
+    [commit, activeAdmin, hasPermission]
   );
 
   const updateProduct: CrmContextValue['updateProduct'] = useCallback(
     (id: string, patch: Partial<Product>) => {
+      if (!hasPermission('edit')) {
+        return { ok: false, error: 'Your administrator role does not have permission to edit products.' };
+      }
       const existing = dbRef.current.products.find((p) => p.id === id);
       if (!existing) return { ok: false, error: 'Product not found.' };
       const merged = { ...existing, ...patch };
@@ -1430,11 +1461,14 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }));
       return { ok: true };
     },
-    [commit, activeAdmin]
+    [commit, activeAdmin, hasPermission]
   );
 
   const recordInventoryMovement: CrmContextValue['recordInventoryMovement'] = useCallback(
     (params) => {
+      if (!hasPermission('edit')) {
+        return { ok: false, error: 'Your administrator role does not have permission to adjust inventory.' };
+      }
       const prod = dbRef.current.products.find((p) => p.id === params.productId);
       if (!prod) return { ok: false, error: 'Product not found.' };
       if (!Number.isFinite(params.quantityDelta) || !Number.isFinite(params.weightDelta)) {
@@ -1488,12 +1522,15 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
       return { ok: true };
     },
-    [commit, activeAdmin]
+    [commit, activeAdmin, hasPermission]
   );
 
   // --- Daily Gold & Silver Rates (editable/deletable, auto-expire next day) ---
   const saveDailyRates: CrmContextValue['saveDailyRates'] = useCallback(
     (params) => {
+      if (!hasPermission('edit')) {
+        return { ok: false, error: 'Your administrator role does not have permission to update daily rates.' };
+      }
       const goldErr = validateRateInput(params.goldRate, 'Gold rate');
       if (goldErr) return { ok: false, error: goldErr };
       const silverErr = validateRateInput(params.silverRate, 'Silver rate');
@@ -1528,10 +1565,13 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }));
       return { ok: true };
     },
-    [commit, activeAdmin]
+    [commit, activeAdmin, hasPermission]
   );
 
   const clearDailyRates: CrmContextValue['clearDailyRates'] = useCallback(() => {
+    if (!hasPermission('delete')) {
+      return { ok: false, error: 'Your administrator role does not have permission to clear daily rates.' };
+    }
     const stamp = todayISO();
     const current = dbRef.current.settings;
     const hadRates =
@@ -1557,11 +1597,14 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }),
     }));
     return { ok: true };
-  }, [commit, activeAdmin]);
+  }, [commit, activeAdmin, hasPermission]);
 
   // --- Saved Quality-Wise Metal Rates ---
   const upsertMetalRate: CrmContextValue['upsertMetalRate'] = useCallback(
     (params) => {
+      if (!hasPermission(params.id ? 'edit' : 'create')) {
+        return { ok: false, error: 'Your administrator role does not have permission to save metal rates.' };
+      }
       const rateErr = validateRateInput(params.ratePerGram, 'Rate per gram');
       if (rateErr) return { ok: false, error: rateErr };
       if (params.ratePerGram <= 0) return { ok: false, error: 'Rate per gram must be greater than zero.' };
@@ -1659,11 +1702,14 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
       return { ok: true, rate: savedRate };
     },
-    [commit, activeAdmin]
+    [commit, activeAdmin, hasPermission]
   );
 
   const deleteMetalRate: CrmContextValue['deleteMetalRate'] = useCallback(
     (rateId) => {
+      if (!hasPermission('delete')) {
+        return { ok: false, error: 'Your administrator role does not have permission to delete metal rates.' };
+      }
       const rate = dbRef.current.metalRates.find((r) => r.id === rateId);
       if (!rate) return { ok: false, error: 'Rate not found.' };
       commit((prev) => ({
@@ -1679,12 +1725,15 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }));
       return { ok: true };
     },
-    [commit, activeAdmin]
+    [commit, activeAdmin, hasPermission]
   );
 
   // --- Estimates ---
   const saveEstimate: CrmContextValue['saveEstimate'] = useCallback(
     (params) => {
+      if (!hasPermission(params.id ? 'edit' : 'create')) {
+        return { ok: false, error: 'Your administrator role does not have permission to save estimates.' };
+      }
       const customer = dbRef.current.customers.find((c) => c.id === params.customerId);
       if (!customer) return { ok: false, error: 'Please select a customer.' };
       if (params.items.length === 0) return { ok: false, error: 'Add at least one jewellery item.' };
@@ -1810,11 +1859,12 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
       return { ok: true, estimate: saved };
     },
-    [commit, activeAdmin]
+    [commit, activeAdmin, hasPermission]
   );
 
   const updateEstimateStatus = useCallback(
     (estimateId: string, status: EstimateStatus) => {
+      if (!hasPermission('edit')) return;
       commit((prev) => ({
         ...prev,
         estimates: prev.estimates.map((e) =>
@@ -1822,12 +1872,15 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ),
       }));
     },
-    [commit]
+    [commit, hasPermission]
   );
 
   // --- Invoices ---
   const createInvoice: CrmContextValue['createInvoice'] = useCallback(
     (params) => {
+      if (!hasPermission('create')) {
+        return { ok: false, error: 'Your administrator role does not have permission to create invoices.' };
+      }
       const customer = dbRef.current.customers.find((c) => c.id === params.customerId);
       if (!customer) return { ok: false, error: 'Please select a customer.' };
       if (params.items.length === 0) return { ok: false, error: 'Add at least one jewellery item.' };
@@ -2100,7 +2153,7 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
       return { ok: true, invoice: created };
     },
-    [commit, activeAdmin]
+    [commit, activeAdmin, hasPermission]
   );
 
   const convertEstimateToInvoice: CrmContextValue['convertEstimateToInvoice'] = useCallback(
@@ -2273,6 +2326,9 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // --- Receipts (Four-Admin Accountability Enforced!) ---
   const createReceipt: CrmContextValue['createReceipt'] = useCallback(
     (params) => {
+      if (!hasPermission('create')) {
+        return { ok: false, error: 'Your administrator role does not have permission to create receipts.' };
+      }
       const adminCheck = requireResponsibleAdmin(params.responsibleAdminId);
       if (!adminCheck.valid) return { ok: false, error: adminCheck.error! };
 
@@ -2465,7 +2521,7 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
       return { ok: true, receipt: created };
     },
-    [commit, activeAdmin]
+    [commit, activeAdmin, hasPermission]
   );
 
   // --- Clear Outstanding: full settlement via an audited receipt allocated across open invoices ---
@@ -2545,6 +2601,9 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const allocateAdvanceToOutstanding: CrmContextValue['allocateAdvanceToOutstanding'] =
     useCallback(
       (customerId, invoiceId) => {
+        if (!hasPermission('edit')) {
+          return { ok: false, error: 'Your administrator role does not have permission to adjust advances.' };
+        }
         const customer = dbRef.current.customers.find((c) => c.id === customerId);
         if (!customer) return { ok: false, error: 'Customer not found.' };
 
@@ -2557,15 +2616,34 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if ('error' in plan) return { ok: false, error: plan.error };
 
         commit((prev) => {
-          const allocationByReceipt = new Map(
-            plan.updates.map((u) => [u.receiptId, u.allocations])
-          );
+          const updateByReceipt = new Map(plan.updates.map((u) => [u.receiptId, u]));
           const ts = nowISO();
-          const nextReceipts = prev.receipts.map((r) =>
-            allocationByReceipt.has(r.id)
-              ? { ...r, allocations: allocationByReceipt.get(r.id)!, updatedAt: ts }
-              : r
-          );
+          const preAllocationOutstandingPaise = prev.invoices
+            .filter((i) => i.customerId === customerId && i.status === 'issued')
+            .reduce((sum, i) => addPaise(sum, toPaise(i.balanceDue)), 0);
+          const nextReceipts = prev.receipts.map((r) => {
+            const update = updateByReceipt.get(r.id);
+            if (!update) return r;
+            const newAllocatedPaise = addPaise(
+              ...update.allocations.map((a) => toPaise(a.allocatedAmount))
+            );
+            const previousBalancePaise =
+              r.previousBalance !== undefined
+                ? toPaise(r.previousBalance)
+                : preAllocationOutstandingPaise;
+            const remainingBalancePaise =
+              r.remainingBalance !== undefined
+                ? Math.max(0, subPaise(toPaise(r.remainingBalance), toPaise(update.addedAmount)))
+                : Math.max(0, subPaise(previousBalancePaise, newAllocatedPaise));
+            return {
+              ...r,
+              allocations: update.allocations,
+              allocatedAmount: fromPaise(newAllocatedPaise),
+              previousBalance: r.previousBalance ?? fromPaise(previousBalancePaise),
+              remainingBalance: fromPaise(remainingBalancePaise),
+              updatedAt: ts,
+            };
+          });
           const nextInvoices = recalculateInvoicesWithReceipts(prev.invoices, nextReceipts);
           return {
             ...prev,
@@ -2600,7 +2678,7 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           remainingOutstanding: plan.remainingOutstanding,
         };
       },
-      [commit, activeAdmin]
+      [commit, activeAdmin, hasPermission]
     );
 
   const cancelReceipt: CrmContextValue['cancelReceipt'] = useCallback(
@@ -2673,7 +2751,13 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // --- Expenses ---
   const addExpense: CrmContextValue['addExpense'] = useCallback(
     (params) => {
+      if (!hasPermission('create')) {
+        return { ok: false, error: 'Your administrator role does not have permission to create expenses.' };
+      }
       if (!params.description.trim()) return { ok: false, error: 'Expense description is required.' };
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(params.expenseDate) || Number.isNaN(new Date(params.expenseDate).getTime())) {
+        return { ok: false, error: 'Expense date must be a valid date (YYYY-MM-DD).' };
+      }
       if (!Number.isFinite(params.amount) || params.amount <= 0) {
         return { ok: false, error: 'Amount must be a valid number greater than zero.' };
       }
@@ -2719,12 +2803,13 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
       return { ok: true, expense: created };
     },
-    [commit, activeAdmin]
+    [commit, activeAdmin, hasPermission]
   );
 
   // --- Backup & Restore ---
   const restoreBackup = useCallback(
     (incoming: DatabaseState) => {
+      if (!hasPermission('manage_settings')) return;
       const normalized = normalizeDatabaseState(incoming);
       // Reconcile invoice payment fields from restored receipts so a hand-edited
       // or partially-corrupt backup can't restore inconsistent balances.
@@ -2746,11 +2831,14 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ],
       }));
     },
-    [commit, activeAdmin]
+    [commit, activeAdmin, hasPermission]
   );
 
   const mergeBackup = useCallback(
     (incoming: DatabaseState) => {
+      if (!hasPermission('manage_settings')) {
+        return { addedTotal: 0, skippedTotal: 0 };
+      }
       const result = mergeDatabaseStates(dbRef.current, incoming);
       // Normalize the merged state too (e.g. legacy admins / undated legacy daily rates).
       const normalized = normalizeDatabaseState(result.next);
@@ -2772,14 +2860,17 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }));
       return { addedTotal: result.addedTotal, skippedTotal: result.skippedTotal };
     },
-    [commit, activeAdmin]
+    [commit, activeAdmin, hasPermission]
   );
 
   // --- Secure Digital Customer QR Token Management ---
   const getActiveQrTokenForInvoice = useCallback(
     (invoiceId: string) => {
       return (db.qrTokens ?? []).find(
-        (t) => t.invoiceId === invoiceId && t.status === 'active'
+        (t) =>
+          t.invoiceId === invoiceId &&
+          t.status === 'active' &&
+          isTokenValid({ status: t.status, expiresAt: t.expiresAt }).valid
       );
     },
     [db.qrTokens]
@@ -2787,6 +2878,7 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const regenerateInvoiceQrToken = useCallback(
     (invoiceId: string) => {
+      if (!hasPermission('edit')) return undefined;
       const inv = dbRef.current.invoices.find((i) => i.id === invoiceId);
       if (!inv) return undefined;
       const ts = nowISO();
@@ -2821,11 +2913,12 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }));
       return nextToken;
     },
-    [commit, activeAdmin]
+    [commit, activeAdmin, hasPermission]
   );
 
   const revokeInvoiceQrToken = useCallback(
     (invoiceId: string) => {
+      if (!hasPermission('edit')) return;
       const ts = nowISO();
       commit((prev) => ({
         ...prev,
@@ -2846,7 +2939,7 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ].slice(0, 500),
       }));
     },
-    [commit, activeAdmin]
+    [commit, activeAdmin, hasPermission]
   );
 
   const logQrAccess = useCallback(

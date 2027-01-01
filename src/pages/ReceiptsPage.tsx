@@ -106,6 +106,10 @@ export const ReceiptsPage: React.FC = () => {
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!receiptDate) {
+      toast.error('Please select a receipt date.');
+      return;
+    }
     if (!responsibleAdminId) {
       toast.error('Please manually select a Responsible Administrator (Admin 01–04).');
       return;
@@ -170,6 +174,16 @@ export const ReceiptsPage: React.FC = () => {
       return;
     }
     toast.success('Receipt cancelled and reversal entry recorded. Invoice balance updated.');
+    setCancelId(null);
+    setCancelReason('');
+  };
+
+  const openCancel = (id: string) => {
+    setCancelReason('');
+    setCancelId(id);
+  };
+
+  const closeCancel = () => {
     setCancelId(null);
     setCancelReason('');
   };
@@ -292,7 +306,7 @@ export const ReceiptsPage: React.FC = () => {
                           <Printer className="w-3.5 h-3.5" /> Print
                         </Button>
                         {r.status === 'valid' && (
-                          <Button variant="ghost" size="sm" onClick={() => setCancelId(r.id)} title="Reverse / Cancel">
+                          <Button variant="ghost" size="sm" onClick={() => openCancel(r.id)} title="Reverse / Cancel">
                             <Ban className="w-3.5 h-3.5 text-danger" />
                           </Button>
                         )}
@@ -379,8 +393,8 @@ export const ReceiptsPage: React.FC = () => {
                 </div>
               </Field>
             )}
-            <Field label="Receipt Date">
-              <Input type="date" value={receiptDate} onChange={(e) => setReceiptDate(e.target.value)} />
+            <Field label="Receipt Date" required>
+              <Input required type="date" value={receiptDate} onChange={(e) => setReceiptDate(e.target.value)} />
             </Field>
             <Field label="Link to Open Invoice (Optional)">
               <Select
@@ -573,7 +587,7 @@ export const ReceiptsPage: React.FC = () => {
       {/* Cancel / Reversal Modal */}
       <Modal
         open={Boolean(cancelId)}
-        onClose={() => setCancelId(null)}
+        onClose={closeCancel}
         title="Cancel & Reverse Receipt"
         subtitle="Original financial record is preserved and a reversal entry is created."
         maxWidth="max-w-md"
@@ -588,7 +602,7 @@ export const ReceiptsPage: React.FC = () => {
             />
           </Field>
           <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={() => setCancelId(null)}>Close</Button>
+            <Button variant="outline" onClick={closeCancel}>Close</Button>
             <Button variant="danger" type="submit">Confirm Reversal</Button>
           </div>
         </form>

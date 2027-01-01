@@ -40,6 +40,7 @@ export const RatesPage: React.FC = () => {
   const [purityPercent, setPurityPercent] = useState(91.6);
   const [ratePerGram, setRatePerGram] = useState<number>(0);
   const [effectiveDate, setEffectiveDate] = useState(todayISO());
+  const [effectiveTime, setEffectiveTime] = useState('');
   const [remarks, setRemarks] = useState('');
 
   const resetForm = () => {
@@ -49,6 +50,7 @@ export const RatesPage: React.FC = () => {
     setPurityPercent(91.6);
     setRatePerGram(0);
     setEffectiveDate(todayISO());
+    setEffectiveTime('');
     setRemarks('');
   };
 
@@ -59,6 +61,7 @@ export const RatesPage: React.FC = () => {
     setPurityPercent(r.purityPercent);
     setRatePerGram(r.ratePerGram);
     setEffectiveDate(r.effectiveDate || todayISO());
+    setEffectiveTime(r.effectiveTime || '');
     setRemarks(r.remarks ?? '');
   };
 
@@ -75,6 +78,7 @@ export const RatesPage: React.FC = () => {
       purityPercent,
       ratePerGram,
       effectiveDate,
+      effectiveTime: effectiveTime || undefined,
       remarks,
     });
     if (!res.ok) {
@@ -141,6 +145,7 @@ export const RatesPage: React.FC = () => {
                       setPurityPercent(p.purityPercent);
                       setRatePerGram(cur?.ratePerGram ?? 0);
                       setEffectiveDate(cur?.effectiveDate || todayISO());
+                      setEffectiveTime(cur?.effectiveTime || '');
                       setRemarks(cur?.remarks ?? '');
                     }}
                     className="px-2.5 py-1 rounded-md text-[11px] font-medium border border-line bg-subtle hover:border-gold cursor-pointer"

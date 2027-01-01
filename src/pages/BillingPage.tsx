@@ -138,9 +138,10 @@ export const BillingPage: React.FC = () => {
   // Optional Immediate Receipt Collection (with MANDATORY manual Admin 01-04 selector!)
   const [collectNow, setCollectNow] = useState(false);
   const [paidNow, setPaidNow] = useState<number>(0);
+  const [paidNowManual, setPaidNowManual] = useState(false);
   const [payMethod, setPayMethod] = useState<PaymentMethod>('cash');
   const [payRef, setPayRef] = useState('');
-  const [responsibleAdminId, setResponsibleAdminId] = useState(() => activeAdmin?.id || '');
+  const [responsibleAdminId, setResponsibleAdminId] = useState('');
 
   // Mobile compact sticky total bar breakdown toggle
   const [mobileSummaryOpen, setMobileSummaryOpen] = useState(false);
@@ -171,10 +172,11 @@ export const BillingPage: React.FC = () => {
     setConsignee(blankConsignee(db.settings.state || 'Tamil Nadu'));
     setCollectNow(false);
     setPaidNow(0);
+    setPaidNowManual(false);
     setPayMethod('cash');
     setPayRef('');
     setSalespersonName(activeAdmin?.displayName || '');
-    setResponsibleAdminId(activeAdmin?.id || '');
+    setResponsibleAdminId('');
     setBillingDraft(null);
   }, [billingDraft, setBillingDraft, db.settings, activeAdmin]);
 
@@ -215,6 +217,12 @@ export const BillingPage: React.FC = () => {
         0
       );
   }, [db.receipts, customerId]);
+
+  // Keep the "Collect Payment Receipt Now" default amount in sync with the live
+  // invoice total until the operator manually edits the amount.
+  useEffect(() => {
+    if (collectNow && !paidNowManual) setPaidNow(valuation.grandTotal);
+  }, [collectNow, paidNowManual, valuation.grandTotal]);
 
   const paidNowEffective = collectNow && Number.isFinite(paidNow) ? Math.max(0, paidNow) : 0;
   const balancePayable = Math.max(0, valuation.grandTotal - paidNowEffective);
@@ -271,6 +279,7 @@ export const BillingPage: React.FC = () => {
     setQcPhone('');
     setQcPan('');
     toast.success(`Registered & selected ${res.customer.fullName}.`);
+    if (res.duplicateWarning) toast.info(res.duplicateWarning);
   };
 
   const addBlankItem = () => {
@@ -297,10 +306,11 @@ export const BillingPage: React.FC = () => {
     setExchange(blankExchange(db.settings.defaultExchangeTreatment));
     setCollectNow(false);
     setPaidNow(0);
+    setPaidNowManual(false);
     setPayMethod('cash');
     setPayRef('');
     setSalespersonName(activeAdmin?.displayName || '');
-    setResponsibleAdminId(activeAdmin?.id || '');
+    setResponsibleAdminId('');
     setQcName('');
     setQcPhone('');
     setQcPan('');
@@ -309,6 +319,14 @@ export const BillingPage: React.FC = () => {
   const handleIssueInvoice = () => {
     if (!customerId) {
       toast.error('Please select or quick-add a customer.');
+      return;
+    }
+    if (!invoiceDate) {
+      toast.error('Please select an invoice date.');
+      return;
+    }
+    if (!sameAsBilling && (!consignee.recipientName.trim() || !consignee.address.trim())) {
+      toast.error('Enter the consignee name and delivery address, or tick "Consignee same as billing address".');
       return;
     }
     if (valuation.validationErrors.length > 0) {
@@ -356,6 +374,7 @@ export const BillingPage: React.FC = () => {
 
     const inv = res.invoice;
     if (collectNow && paidNow > 0) {
+      const receiptAmount = Math.min(paidNow, inv.grandTotal);
       const recRes = createReceipt({
         receiptDate: invoiceDate,
         customerId,
@@ -363,12 +382,12 @@ export const BillingPage: React.FC = () => {
           {
             invoiceId: inv.id,
             invoiceNumber: inv.invoiceNumber,
-            allocatedAmount: Math.min(paidNow, inv.grandTotal),
+            allocatedAmount: receiptAmount,
           },
         ],
-        amountReceived: paidNow,
+        amountReceived: receiptAmount,
         paymentMethod: payMethod,
-        splitPayments: [{ method: payMethod === 'split' ? 'cash' : payMethod, amount: paidNow, reference: payRef }],
+        splitPayments: [{ method: payMethod === 'split' ? 'cash' : payMethod, amount: receiptAmount, reference: payRef }],
         transactionRef: payRef || undefined,
         remarks: `Initial payment against ${inv.invoiceNumber}`,
         responsibleAdminId,
@@ -599,12 +618,21 @@ export const BillingPage: React.FC = () => {
       >
         {amountToIndianWords(valuation.grandTotal)}
       </p>
-      {exchange.enabled && valuation.exchangeAssessedValue > 0 && (
-        <div className="flex justify-between text-gold font-semibold">
-          <span>Old Gold Exchange Credit</span>
-          <span>-{formatINR(valuation.exchangeAssessedValue)}</span>
-        </div>
-      )}
+      {exchange.enabled &&
+        exchange.taxTreatment === 'after_gst' &&
+        valuation.exchangeAssessedValue > 0 && (
+          <div className="flex justify-between text-gold font-semibold">
+            <span>Old Gold Exchange Credit</span>
+            <span>-{formatINR(valuation.exchangeAssessedValue)}</span>
+          </div>
+        )}
+      {exchange.enabled &&
+        exchange.taxTreatment === 'before_gst' &&
+        valuation.exchangeAssessedValue > 0 && (
+          <p className="text-[10px] text-ink-muted">
+            Old gold exchange of {formatINR(valuation.exchangeAssessedValue)} is deducted from the taxable value before GST.
+          </p>
+        )}
       {existingAdvance > 0 && (
         <div
           className="flex justify-between text-ink-secondary"
@@ -706,8 +734,8 @@ export const BillingPage: React.FC = () => {
                       ))}
                   </Select>
                 </Field>
-                <Field label="Invoice Date">
-                  <Input type="date" value={invoiceDate} onChange={(e) => setInvoiceDate(e.target.value)} />
+                <Field label="Invoice Date" required>
+                  <Input required type="date" value={invoiceDate} onChange={(e) => setInvoiceDate(e.target.value)} />
                 </Field>
                 <Field label="Place of Supply">
                   <Select value={placeOfSupplyCode} onChange={(e) => setPlaceOfSupplyCode(e.target.value)}>
@@ -836,6 +864,7 @@ export const BillingPage: React.FC = () => {
                   metalRates={db.metalRates}
                   dailyRates={effectiveRates}
                   defaultGstRate={db.settings.defaultGstRate}
+                  adjustedResult={valuation.items[idx]}
                   onChange={(u) => setItems((prev) => prev.map((x, i) => (i === idx ? u : x)))}
                   onRemove={() => setItems((prev) => prev.filter((_, i) => i !== idx))}
                   onDuplicate={() =>
@@ -1004,6 +1033,7 @@ export const BillingPage: React.FC = () => {
                   checked={collectNow}
                   onChange={(e) => {
                     setCollectNow(e.target.checked);
+                    setPaidNowManual(false);
                     if (e.target.checked) setPaidNow(valuation.grandTotal);
                   }}
                 />
@@ -1032,7 +1062,10 @@ export const BillingPage: React.FC = () => {
                     min="0"
                     step="0.01"
                     value={paidNow || ''}
-                    onChange={(e) => setPaidNow(parseNumberInput(e.target.value))}
+                    onChange={(e) => {
+                      setPaidNowManual(true);
+                      setPaidNow(parseNumberInput(e.target.value));
+                    }}
                     placeholder="0"
                     className="tabular-nums font-semibold"
                   />

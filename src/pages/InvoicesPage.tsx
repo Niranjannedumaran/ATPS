@@ -70,6 +70,16 @@ export const InvoicesPage: React.FC = () => {
     setCancelReason('');
   };
 
+  const openCancel = (id: string) => {
+    setCancelReason('');
+    setCancelTargetId(id);
+  };
+
+  const closeCancel = () => {
+    setCancelTargetId(null);
+    setCancelReason('');
+  };
+
   return (
     <div className="space-y-4">
       <PageHeader
@@ -217,7 +227,7 @@ export const InvoicesPage: React.FC = () => {
                           <Button
                             variant="ghost"
                             size="sm"
-                            onClick={() => setCancelTargetId(inv.id)}
+                            onClick={() => openCancel(inv.id)}
                             title="Cancel Invoice"
                           >
                             <Ban className="w-3.5 h-3.5 text-danger" />
@@ -236,7 +246,7 @@ export const InvoicesPage: React.FC = () => {
 
       <Modal
         open={Boolean(cancelTargetId)}
-        onClose={() => setCancelTargetId(null)}
+        onClose={closeCancel}
         title="Cancel Invoice (Audited)"
         subtitle="Cancelled invoices are preserved for GST audit and their number is never reused."
         maxWidth="max-w-md"
@@ -251,7 +261,7 @@ export const InvoicesPage: React.FC = () => {
             />
           </Field>
           <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={() => setCancelTargetId(null)}>Close</Button>
+            <Button variant="outline" onClick={closeCancel}>Close</Button>
             <Button variant="danger" type="submit">Confirm Cancel</Button>
           </div>
         </form>

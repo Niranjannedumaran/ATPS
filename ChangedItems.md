@@ -1,5 +1,44 @@
 # ChangedItems.md — R.JewelleryShopCRM (APTS Jewellers)
 
+## Full Functional, Logical, Calculation & Flow Bug Audit (2027-01-01)
+
+### Calculation & billing fixes
+- **Tax-inclusive pre-tax deductions (`valuation.ts`)**: documented and locked the intended rule — `preTaxDeduction` reduces the taxable base by the exact deduction amount and GST is recomputed; `invoiceDiscount` / `before_gst` exchange remain intentionally pre-tax. Added `baseAmountBeforeTax` to the line result so the manual override seeds from the same pre-tax base. Added regression test **TEST 9b** (11200 gross incl. 3% minus ₹1000 discount → taxable 9873.79, tax 296.21, total 10170). `masterGstEngine` 20/20 passing.
+- **Billing (`BillingPage.tsx`)**: immediate receipt amount clamped to `inv.grandTotal`; responsible admin starts/resets blank; manual "Paid Now" stays synced without fighting automatic calculation; `before_gst` exchange shown as an informational note instead of a second post-GST deduction; consignee name/address, invoice date and party fields validated; per-line adjusted result passed consistently to `LineItemEditor`; quick-add customer duplicate warning surfaced via toast.
+- **Print / PDF reconciliation (`PrintModal.tsx`, `pdfInvoice.ts`, `api/bill.ts`)**: removed the duplicated "Total Discount" negative row (discounts are already netted into `taxableSubtotal`); guarded the "Old Gold Exchange" deduction row to `after_gst` only (before-GST exchange is already inside taxable subtotal); receipt split-payment table now uses `receiptPaymentParts(receipt)` so legacy single-method receipts and normalized splits print identically.
+- **Line items (`LineItemEditor.tsx`)**: changing metal resets rate to that metal's daily rate (including 0) and clears incompatible quality/purity/format/product linkage; applying a saved rate clears mismatched product; "No GST" forces `taxInclusive: false`.
+
+### Ledger, accountability & permissions
+- **Advance allocation (`CrmContext.tsx`)**: `allocateAdvanceToOutstanding` now recomputes receipt `allocatedAmount`, `previousBalance` and `remainingBalance` from the updated allocations so receipt snapshots stay consistent with invoice balances.
+- **Settle Outstanding modal**: shows available unallocated advance credit and offers "Apply Advance Credit" via `allocateAdvanceToOutstanding`, reporting allocated amount/remaining due.
+- **Permission enforcement (`CrmContext.tsx`)**: wired `hasPermission` checks across remaining mutators — customers (create/edit/notes/ratings/archive), products & inventory, daily and quality-wise metal rates, estimates, invoices, receipts, advance allocation, expenses, and QR token regenerate/revoke — with hook dependencies updated.
+- **Owner escalation hardening (`storage.ts`)**: full-owner access is inferred only from immutable admin IDs `admin-01` / `admin-02`, never editable `displayName` / `username`. Normalization now safely defaults missing arrays/sequences and guards `paymentHandlers` so legacy/partial backups cannot crash load.
+- **Admin UI (`AdminsPage.tsx`, `AppShell.tsx`)**: admin edit gated by `manage_admins`; permission-based nav/route gating with redirect; daily-rate notifications use effective rates; Change Password modal resets state on close; `updateSettings`, `updateAdminProfile`, `restoreBackup`, `mergeBackup` guarded by `manage_settings` (owner-only owner edits/grants).
+
+### Flow, validation & UX fixes
+- **Global search**: category counts report true matches before slicing; closing/selection clears search; product/estimate hits navigate to the correct page pre-filtered by the record number.
+- **Products page**: bound missing `description` and `batchNumber` inputs (previously unbound/aliased); extended filtering to all searchable product fields with multi-word matching.
+- **Estimates**: builder prefill resets all fields; estimate date and `validUntil >= estimateDate` validated; responsible admin persisted; conversion passes active admin; duplicate clears validity; builder honours global-search filter.
+- **Expenses & audit**: expense date required and validated (`YYYY-MM-DD`, real date) in UI and `addExpense`; added Expenses option to audit log entity filter.
+- **Customer portal & QR**: `isTokenValid` fails closed on malformed expiry dates (web + `api/bill.ts`); portal re-checks validity at download time, logs expired/revoked attempts, and re-evaluates live when the token expires or the tab regains focus; PDF link cleared when invalid.
+- **Receipts & invoices**: modal/reason state resets cleanly; receipt date required and validated.
+- **Rates & settings**: rate edit preserves `effectiveTime`; settings form resyncs with external updates and resets file input after restore, with confirmation before restore; `getActiveQrTokenForInvoice` validates token expiry.
+- **UI primitives**: `SuggestInput` Escape closes only the dropdown without closing an enclosing Modal and keeps empty-state reachable; `Modal` ignores already-prevented Escape; search cleanup after suggestion selection.
+
+### Files modified
+- `src/lib/domain/valuation.ts`, `src/lib/domain/qr.ts`, `src/lib/domain/pdfInvoice.ts`, `src/lib/db/storage.ts`
+- `src/context/CrmContext.tsx`, `api/bill.ts`
+- `src/components/billing/LineItemEditor.tsx`, `src/components/customers/SettleOutstandingModal.tsx`, `src/components/print/PrintModal.tsx`, `src/components/search/GlobalSearchModal.tsx`, `src/components/layout/AppShell.tsx`, `src/components/ui/Primitives.tsx`, `src/components/ui/SuggestInput.tsx`, `src/components/customers/StarRating.tsx`
+- `src/pages/BillingPage.tsx`, `EstimatesPage.tsx`, `ProductsPage.tsx`, `ExpensesPage.tsx`, `AuditLogsPage.tsx`, `CustomerPortalPage.tsx`, `SettingsPage.tsx`, `RatesPage.tsx`, `InvoicesPage.tsx`, `ReceiptsPage.tsx`, `AdminsPage.tsx`
+- Tests: `src/lib/domain/__tests__/masterGstEngine.test.ts`, `src/lib/domain/__tests__/qr.test.ts`, `src/lib/db/__tests__/realtimeAndSecurity.test.ts`
+
+### Tests executed
+- `npx tsc --noEmit` — clean.
+- `npm test -- --run` — **113/113 passing across 11 files** (added malformed-QR-expiry, owner-escalation, missing-array normalization, and tax-inclusive deduction regression tests).
+- `npm run build` — production build succeeds (only the pre-existing chunk-size warning).
+
+---
+
 ## Layout Architecture Fix: Stationary Sidebar, Sticky Summary & Aligned Line-Item Grid (2027-01-01)
 
 ### Root causes of the navigation and sticky-summary bugs

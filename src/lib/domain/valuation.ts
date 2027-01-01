@@ -65,6 +65,8 @@ export interface ValuationItemResult {
   calculatedSubtotalPaise: Paise;
   overrideAdjustmentPaise: Paise;
   baseAmountBeforeTaxPaise: Paise;
+  /** Base amount before tax in rupees (override-applied when manual override is on). */
+  baseAmountBeforeTax: number;
   taxableValuePaise: Paise;
   cgstRate: number;
   sgstRate: number;
@@ -310,6 +312,7 @@ export function calculateLineItem(
     calculatedSubtotalPaise,
     overrideAdjustmentPaise,
     baseAmountBeforeTaxPaise,
+    baseAmountBeforeTax: fromPaise(baseAmountBeforeTaxPaise),
     taxableValuePaise,
     cgstRate,
     sgstRate,

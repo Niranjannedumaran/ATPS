@@ -58,14 +58,10 @@ export function normalizeDatabaseState(result: DatabaseState): DatabaseState {
       Boolean(defaultHash) && storedPassword === `${username}@123`;
     // Father (Admin 01) and Rishi (Admin 02) are the two full owner accounts
     // for this shop. Guarantee complete access even on pre-existing cloud/local
-    // records created before Rishi was granted owner rights.
-    const identity = `${base.id ?? ''} ${base.code ?? ''} ${username} ${(base.displayName ?? '').toLowerCase()}`;
-    const isFullAccessPrincipal =
-      base.id === 'admin-01' ||
-      base.id === 'admin-02' ||
-      username === 'father' ||
-      username === 'rishi' ||
-      /\b(father|rishi)\b/.test(identity);
+    // records created before Rishi was granted owner rights. Match by immutable
+    // account id only — display names and usernames are user-editable, so
+    // inferring ownership from them would let any admin self-promote on reload.
+    const isFullAccessPrincipal = base.id === 'admin-01' || base.id === 'admin-02';
     return {
       ...base,
       ...(isFullAccessPrincipal
@@ -93,7 +89,7 @@ export function normalizeDatabaseState(result: DatabaseState): DatabaseState {
   const migratedSettings = {
     ...result.settings,
     paymentHandlers:
-      result.settings.paymentHandlers && result.settings.paymentHandlers.length > 0
+      Array.isArray(result.settings.paymentHandlers) && result.settings.paymentHandlers.length > 0
         ? result.settings.paymentHandlers
         : DEFAULT_PAYMENT_HANDLERS.map((h) => ({ ...h })),
     customerPrefix: result.settings.customerPrefix ?? 'APTS',
@@ -111,12 +107,28 @@ export function normalizeDatabaseState(result: DatabaseState): DatabaseState {
     dailySilverRate: rawSilver,
     dailyRateDate,
   };
+  const fallback = createInitialEmptyDatabase();
+  const arrayOr = <T,>(value: T[] | undefined | null): T[] => (Array.isArray(value) ? value : []);
   const withNormalizedBase: DatabaseState = {
     ...result,
     settings: migratedSettings,
     admins: migratedAdmins,
-    qrTokens: result.qrTokens ?? [],
-    qrAccessLogs: result.qrAccessLogs ?? [],
+    customers: arrayOr(result.customers),
+    customerNotes: arrayOr(result.customerNotes),
+    customerActivities: arrayOr(result.customerActivities),
+    products: arrayOr(result.products),
+    inventoryMovements: arrayOr(result.inventoryMovements),
+    metalRates: arrayOr(result.metalRates),
+    rateHistory: arrayOr(result.rateHistory),
+    estimates: arrayOr(result.estimates),
+    invoices: arrayOr(result.invoices),
+    receipts: arrayOr(result.receipts),
+    paymentReversals: arrayOr(result.paymentReversals),
+    expenses: arrayOr(result.expenses),
+    auditLogs: arrayOr(result.auditLogs),
+    sequences: result.sequences ?? fallback.sequences,
+    qrTokens: arrayOr(result.qrTokens),
+    qrAccessLogs: arrayOr(result.qrAccessLogs),
   };
   const customersWithStars = withNormalizedBase.customers.map((c) => ({
     ...c,

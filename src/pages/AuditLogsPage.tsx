@@ -47,6 +47,7 @@ export const AuditLogsPage: React.FC = () => {
             <option value="estimate">Estimates</option>
             <option value="customer">Customers</option>
             <option value="product">Products</option>
+            <option value="expense">Expenses</option>
             <option value="rate">Gold Rates</option>
             <option value="inventory">Inventory</option>
             <option value="admin">Admins</option>

@@ -49,7 +49,7 @@ export const SuggestInput: React.FC<SuggestInputProps> = ({
   );
 
   const shouldShow =
-    open && (value.trim().length > 0 || showOnFocus) && suggestions.length > 0;
+    open && (value.trim().length > 0 || (showOnFocus && suggestions.length > 0));
 
   useEffect(() => {
     if (!open) return;
@@ -91,6 +91,10 @@ export const SuggestInput: React.FC<SuggestInputProps> = ({
       e.preventDefault();
       choose(matches[activeIndex]);
     } else if (e.key === 'Escape') {
+      if (shouldShow) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
       setOpen(false);
     }
   };

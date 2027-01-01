@@ -70,6 +70,8 @@ export const EstimatesPage: React.FC = () => {
     estimatePrefillProducts,
     clearEstimatePrefill,
     setPrintInvoiceId,
+    activeAdmin,
+    globalSearch,
   } = useCrm();
   const toast = useToast();
 
@@ -105,6 +107,12 @@ export const EstimatesPage: React.FC = () => {
       stoneWeight: p.defaultStoneWeight,
     }));
     setEditingId(undefined);
+    setCustomerId('');
+    setEstimateDate(todayISO());
+    setValidUntil('');
+    setPlaceOfSupplyCode(db.settings.stateCode || '33');
+    setInvoiceDiscount(0);
+    setNotes('');
     setItems(prefilled);
     setBuilderOpen(true);
     clearEstimatePrefill();
@@ -128,7 +136,7 @@ export const EstimatesPage: React.FC = () => {
 
   const openNew = () => {
     setEditingId(undefined);
-    setCustomerId(db.customers.find((c) => !c.archived)?.id ?? '');
+    setCustomerId('');
     setEstimateDate(todayISO());
     setValidUntil('');
     setPlaceOfSupplyCode(db.settings.stateCode || '33');
@@ -145,6 +153,14 @@ export const EstimatesPage: React.FC = () => {
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!estimateDate) {
+      toast.error('Please select an estimate date.');
+      return;
+    }
+    if (validUntil && validUntil < estimateDate) {
+      toast.error('Valid Until date cannot be earlier than the estimate date.');
+      return;
+    }
     if (items.length === 0) {
       toast.error('Add at least one jewellery item to this estimate.');
       return;
@@ -158,6 +174,7 @@ export const EstimatesPage: React.FC = () => {
       items,
       invoiceDiscount,
       notes,
+      responsibleAdminId: activeAdmin?.id,
     });
     if (!res.ok) {
       toast.error(res.error || 'Could not save estimate.');
@@ -168,7 +185,7 @@ export const EstimatesPage: React.FC = () => {
   };
 
   const handleConvert = (estimateId: string) => {
-    const res = convertEstimateToInvoice(estimateId);
+    const res = convertEstimateToInvoice(estimateId, activeAdmin?.id);
     if (!res.ok) {
       toast.error(res.error || 'Conversion failed.');
       return;
@@ -176,6 +193,26 @@ export const EstimatesPage: React.FC = () => {
     toast.success(`Converted to Invoice ${res.invoice?.invoiceNumber}. Original estimate preserved.`);
     if (res.invoice) setPrintInvoiceId(res.invoice.id);
   };
+
+  const estimateQuery = globalSearch.trim().toLowerCase();
+  const visibleEstimates = useMemo(() => {
+    if (!estimateQuery) return db.estimates;
+    const terms = estimateQuery.split(/\s+/).filter(Boolean);
+    return db.estimates.filter((est) => {
+      const haystack = [
+        est.estimateNumber,
+        est.customerSnapshot.fullName,
+        est.customerSnapshot.phone,
+        est.customerSnapshot.customerCode,
+        est.notes,
+        ...est.items.flatMap((it) => [it.description, it.huid, it.quality]),
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      return terms.every((t) => haystack.includes(t));
+    });
+  }, [db.estimates, estimateQuery]);
 
   const statusTone = (s: EstimateStatus) => {
     if (s === 'converted') return 'success';
@@ -224,7 +261,7 @@ export const EstimatesPage: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
-                {db.estimates.map((est) => (
+                {visibleEstimates.map((est) => (
                   <tr
                     key={est.id}
                     className={`hover:bg-subtle/40 ${
@@ -298,7 +335,7 @@ export const EstimatesPage: React.FC = () => {
                               }))
                             );
                             setInvoiceDiscount(est.invoiceDiscount);
-                            setValidUntil(est.validUntil ?? '');
+                            setValidUntil('');
                             setNotes(est.notes ?? '');
                             setBuilderOpen(true);
                           }}
@@ -358,8 +395,8 @@ export const EstimatesPage: React.FC = () => {
                 </div>
               </Field>
             )}
-            <Field label="Estimate Date">
-              <Input type="date" value={estimateDate} onChange={(e) => setEstimateDate(e.target.value)} />
+            <Field label="Estimate Date" required>
+              <Input required type="date" value={estimateDate} onChange={(e) => setEstimateDate(e.target.value)} />
             </Field>
             <Field label="Valid Until">
               <Input type="date" value={validUntil} onChange={(e) => setValidUntil(e.target.value)} />
@@ -427,6 +464,7 @@ export const EstimatesPage: React.FC = () => {
                     metalRates={db.metalRates}
                     dailyRates={effectiveRates}
                     defaultGstRate={db.settings.defaultGstRate}
+                    adjustedResult={valuation.items[idx]}
                     onChange={(u) => setItems((prev) => prev.map((x, i) => (i === idx ? u : x)))}
                     onRemove={() => setItems((prev) => prev.filter((_, i) => i !== idx))}
                     onDuplicate={() =>

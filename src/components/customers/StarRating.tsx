@@ -40,6 +40,7 @@ export const StarRating: React.FC<StarRatingProps> = ({
 
   const handleClick = (star: number) => {
     if (!editable || !onChange) return;
+    setHover(0);
     if (allowClear && star === current) onChange(0);
     else onChange(star);
   };
@@ -81,7 +82,6 @@ export const StarRating: React.FC<StarRatingProps> = ({
               title={`${star} / ${STAR_MAX}`}
               onClick={() => handleClick(star)}
               onMouseEnter={() => setHover(star)}
-              onFocus={() => setHover(star)}
               onBlur={() => setHover(0)}
               className="group p-0 border-0 bg-transparent cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold/50"
             >

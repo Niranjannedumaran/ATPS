@@ -159,6 +159,43 @@ describe('TEST 9 — Item + invoice discounts are applied once and reconcile', (
   });
 });
 
+describe('TEST 9b — Pre-tax deductions reduce the taxable base consistently for inclusive lines', () => {
+  it('a ₹1,000 invoice discount reduces an inclusive line taxable base by exactly ₹1,000', () => {
+    const r = calculateDocumentValuation({
+      items: [makeItem({ grossWeight: 70, ratePerGram: 160, taxInclusive: true })],
+      supplierStateCode: '33',
+      placeOfSupplyCode: '33',
+      invoiceDiscount: 1000,
+    });
+    expect(r.validationErrors).toEqual([]);
+    // 11,200 gross -> 10,873.79 taxable; minus 1,000 -> 9,873.79 + 3% GST = 10,170.
+    expect(r.taxableSubtotal).toBeCloseTo(9873.79, 2);
+    expect(r.totalTax).toBeCloseTo(296.21, 2);
+    expect(r.grandTotal).toBe(10170);
+    expect(r.taxableSubtotal + r.totalTax).toBeCloseTo(r.grandTotal, 2);
+  });
+
+  it('a before-GST exchange credit reduces the inclusive taxable base by the credit', () => {
+    const r = calculateDocumentValuation({
+      items: [makeItem({ grossWeight: 70, ratePerGram: 160, taxInclusive: true })],
+      supplierStateCode: '33',
+      placeOfSupplyCode: '33',
+      exchange: {
+        enabled: true,
+        grossWeight: 1,
+        touchPercent: 100,
+        ratePerGram: 1000,
+        deductionAmount: 0,
+        taxTreatment: 'before_gst',
+      },
+    });
+    expect(r.validationErrors).toEqual([]);
+    expect(r.taxableSubtotal).toBeCloseTo(9873.79, 2);
+    expect(r.totalTax).toBeCloseTo(296.21, 2);
+    expect(r.grandTotal).toBe(10170);
+  });
+});
+
 describe('TEST 10 — Old gold exchange is NOT a GST discount by default', () => {
   const exchangeAfter: OldGoldExchangeInput = {
     enabled: true,

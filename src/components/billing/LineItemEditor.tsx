@@ -1,6 +1,12 @@
 import React, { useMemo } from 'react';
 import { Trash2, Copy, ArrowUp, ArrowDown } from 'lucide-react';
-import type { MetalType, LabourMode, ValuationItemInput, WastageMode } from '@/lib/domain/valuation';
+import type {
+  MetalType,
+  LabourMode,
+  ValuationItemInput,
+  ValuationItemResult,
+  WastageMode,
+} from '@/lib/domain/valuation';
 import { calculateLineItem } from '@/lib/domain/valuation';
 import { formatINR } from '@/lib/domain/money';
 import { ALL_PURITY_PRESETS, preservePurityInput } from '@/lib/domain/purity';
@@ -26,6 +32,8 @@ interface LineItemEditorProps {
   dailyRates?: EffectiveDailyRates;
   /** Shop default GST % used when switching a 0% line back to taxable modes. */
   defaultGstRate?: number;
+  /** Document-level result for this line (includes invoice discount / before-GST exchange scaling). */
+  adjustedResult?: ValuationItemResult;
   onChange: (updated: ValuationItemInput) => void;
   onRemove: () => void;
   onDuplicate: () => void;
@@ -50,13 +58,14 @@ export const LineItemEditor: React.FC<LineItemEditorProps> = ({
   metalRates,
   dailyRates,
   defaultGstRate = 3,
+  adjustedResult,
   onChange,
   onRemove,
   onDuplicate,
   onMoveUp,
   onMoveDown,
 }) => {
-  const computed = calculateLineItem(item, isIntraState);
+  const computed = adjustedResult ?? calculateLineItem(item, isIntraState);
   const todayRate = dailyRates ? rateForMetal(item.metalType, dailyRates) : 0;
 
   const patch = (partial: Partial<ValuationItemInput>) => {
@@ -96,20 +105,41 @@ export const LineItemEditor: React.FC<LineItemEditorProps> = ({
   };
 
   const handleMetalChange = (nextMetal: MetalType) => {
-    const prevDaily = dailyRateFor(item.metalType);
+    if (nextMetal === item.metalType) return;
     const nextDaily = dailyRateFor(nextMetal);
-    const adoptDaily =
-      nextDaily > 0 && (item.ratePerGram <= 0 || item.ratePerGram === prevDaily);
+    const linkedProduct = item.productId
+      ? products.find((p) => p.id === item.productId)
+      : undefined;
     patch({
       metalType: nextMetal,
-      ...(adoptDaily ? { ratePerGram: nextDaily } : {}),
+      // Always replace the rate with the new metal's daily rate (0 when not set)
+      // so a gold rate is never carried over onto a silver/platinum line.
+      ratePerGram: nextDaily,
+      quality: '',
+      purityFormat: undefined,
+      purityPercent: undefined,
+      ...(linkedProduct && linkedProduct.metalType !== nextMetal
+        ? { productId: undefined, huid: undefined }
+        : {}),
     });
   };
 
   const applySavedRate = (rateId: string) => {
     const r = metalRates.find((x) => x.id === rateId);
     if (!r) return;
-    patch({ ratePerGram: r.ratePerGram, quality: r.qualityLabel, purityPercent: r.purityPercent, metalType: r.metalType });
+    const linkedProduct = item.productId
+      ? products.find((p) => p.id === item.productId)
+      : undefined;
+    const clearProduct =
+      linkedProduct &&
+      (linkedProduct.metalType !== r.metalType || linkedProduct.quality !== r.qualityLabel);
+    patch({
+      ratePerGram: r.ratePerGram,
+      quality: r.qualityLabel,
+      purityPercent: r.purityPercent,
+      metalType: r.metalType,
+      ...(clearProduct ? { productId: undefined } : {}),
+    });
   };
 
   // Contextual recommendations while typing (product catalogue & saved values)
@@ -583,7 +613,7 @@ export const LineItemEditor: React.FC<LineItemEditorProps> = ({
                   const mode = e.target.value;
                   if (mode === 'none') {
                     // Explicitly exclude GST from this item.
-                    patch({ gstRatePercent: 0 });
+                    patch({ gstRatePercent: 0, taxInclusive: false });
                   } else if (mode === 'incl') {
                     patch({
                       taxInclusive: true,
@@ -623,7 +653,9 @@ export const LineItemEditor: React.FC<LineItemEditorProps> = ({
                 onChange={(e) =>
                   patch({
                     useManualOverride: e.target.checked,
-                    manualCombinedOverride: e.target.checked ? computed.taxableValue : undefined,
+                    manualCombinedOverride: e.target.checked
+                      ? calculateLineItem(item, isIntraState).baseAmountBeforeTax
+                      : undefined,
                   })
                 }
               />

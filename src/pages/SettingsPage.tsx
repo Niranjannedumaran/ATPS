@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Save, Download, Upload, ShieldCheck, AlertTriangle, Cloud, RefreshCw } from 'lucide-react';
 import { useCrm } from '@/context/CrmContext';
 import { useToast } from '@/context/ToastContext';
@@ -45,6 +45,27 @@ export const SettingsPage: React.FC = () => {
 
   const [form, setForm] = useState({ ...db.settings });
   const [backupPreview, setBackupPreview] = useState<BackupValidationResult | null>(null);
+  const lastDbSettingsRef = useRef(db.settings);
+  const baselineRef = useRef({ ...db.settings });
+
+  // Keep the form synchronized with external settings changes (cloud pull,
+  // realtime updates, restore) without discarding fields the user is editing.
+  useEffect(() => {
+    if (lastDbSettingsRef.current === db.settings) return;
+    const prevBaseline = baselineRef.current;
+    const nextSettings = db.settings;
+    lastDbSettingsRef.current = nextSettings;
+    baselineRef.current = { ...nextSettings };
+    setForm((prev) => {
+      const merged = { ...prev };
+      for (const key of Object.keys(nextSettings) as (keyof typeof nextSettings)[]) {
+        if (prev[key] === prevBaseline[key]) {
+          (merged as Record<string, unknown>)[key] = nextSettings[key];
+        }
+      }
+      return merged;
+    });
+  }, [db.settings]);
 
   const handleSaveSettings = (e: React.FormEvent) => {
     e.preventDefault();
@@ -101,16 +122,24 @@ export const SettingsPage: React.FC = () => {
       setBackupPreview(result);
     };
     reader.readAsText(file);
+    // Allow re-selecting the same file after preview/cancel/validation failure.
+    e.target.value = '';
   };
 
   const handleRestore = () => {
     if (!backupPreview?.valid || !backupPreview.payload) return;
+    const confirmed = window.confirm(
+      'Replace ALL current local data (customers, invoices, receipts, products, admins and settings) with this backup? This cannot be undone.'
+    );
+    if (!confirmed) return;
     const restoredSettings = backupPreview.payload.data.settings;
     restoreBackup(backupPreview.payload.data);
     // Re-sync the open settings form with the restored configuration so a later
     // Save cannot silently clobber restored shop/GST/bank/numbering fields.
     if (restoredSettings) {
-      setForm((f) => ({ ...f, ...restoredSettings }));
+      baselineRef.current = { ...restoredSettings };
+      lastDbSettingsRef.current = restoredSettings;
+      setForm({ ...restoredSettings });
     }
     setBackupPreview(null);
     toast.success('Full backup restored safely.');

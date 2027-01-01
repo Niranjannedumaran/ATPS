@@ -23,10 +23,36 @@ export const CustomerPortalPage: React.FC<CustomerPortalPageProps> = ({ token })
     [db.qrTokens, token]
   );
 
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  // Re-evaluate expiry while the page stays open and when it returns to foreground.
+  useEffect(() => {
+    if (!tokenRecord || tokenRecord.status !== 'active' || !tokenRecord.expiresAt) return;
+    const expMs = new Date(tokenRecord.expiresAt).getTime();
+    if (Number.isNaN(expMs) || expMs <= Date.now()) {
+      setNowMs(Date.now());
+      return;
+    }
+    const timer = window.setTimeout(
+      () => setNowMs(Date.now()),
+      Math.max(0, expMs - Date.now()) + 1000
+    );
+    const onVisibility = () => setNowMs(Date.now());
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [tokenRecord]);
+
   const tokenCheck = useMemo(() => {
     if (!tokenRecord) return { valid: false as const, reason: 'not_found' as const };
-    return isTokenValid({ status: tokenRecord.status, expiresAt: tokenRecord.expiresAt });
-  }, [tokenRecord]);
+    return isTokenValid({
+      status: tokenRecord.status,
+      expiresAt: tokenRecord.expiresAt,
+      now: new Date(nowMs),
+    });
+  }, [tokenRecord, nowMs]);
 
   const invoice = useMemo(
     () => (tokenRecord ? db.invoices.find((i) => i.id === tokenRecord.invoiceId) : undefined),
@@ -62,12 +88,24 @@ export const CustomerPortalPage: React.FC<CustomerPortalPageProps> = ({ token })
   }, [tokenCheck.valid, invoice, db.settings]);
 
   const handleDownload = () => {
-    if (!invoice) return;
+    if (!invoice || !tokenRecord) return;
+    const freshCheck = isTokenValid({
+      status: tokenRecord.status,
+      expiresAt: tokenRecord.expiresAt,
+    });
+    if (!freshCheck.valid) {
+      setNowMs(Date.now());
+      logQrAccess({
+        token,
+        invoiceNumber: tokenRecord.invoiceNumber,
+        eventType:
+          freshCheck.reason === 'revoked' ? 'token_revoked' : 'token_expired',
+      });
+      return;
+    }
     const doc = buildInvoicePdfDoc(invoice, db.settings);
     doc.save(`APTS-${invoice.invoiceNumber.replace(/\//g, '-')}.pdf`);
-    if (tokenRecord) {
-      logQrAccess({ token, invoiceNumber: tokenRecord.invoiceNumber, eventType: 'pdf_downloaded' });
-    }
+    logQrAccess({ token, invoiceNumber: tokenRecord.invoiceNumber, eventType: 'pdf_downloaded' });
   };
 
   if (loading) {

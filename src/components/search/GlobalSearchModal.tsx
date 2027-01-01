@@ -41,11 +41,19 @@ export const GlobalSearchOverlay: React.FC<GlobalSearchOverlayProps> = ({ onClos
   const q = globalSearch.trim();
 
   const results = useMemo(() => {
+    const emptyTotals = { customers: 0, invoices: 0, receipts: 0, products: 0, estimates: 0 };
     if (!q) {
-      return { customers: [], invoices: [], receipts: [], products: [], estimates: [] };
+      return {
+        customers: [],
+        invoices: [],
+        receipts: [],
+        products: [],
+        estimates: [],
+        totals: emptyTotals,
+      };
     }
 
-    const customers = db.customers
+    const customerMatches = db.customers
       .filter((c) =>
         matchesQuery(q, [
           c.customerCode,
@@ -65,10 +73,9 @@ export const GlobalSearchOverlay: React.FC<GlobalSearchOverlayProps> = ({ onClos
           c.category,
           c.notes,
         ])
-      )
-      .slice(0, 8);
+      );
 
-    const invoices = db.invoices
+    const invoiceMatches = db.invoices
       .filter((i) =>
         matchesQuery(q, [
           i.invoiceNumber,
@@ -87,10 +94,9 @@ export const GlobalSearchOverlay: React.FC<GlobalSearchOverlayProps> = ({ onClos
           i.notes,
           ...i.items.flatMap((it) => [it.description, it.huid, it.quality, it.hsnCode, it.metalType]),
         ])
-      )
-      .slice(0, 8);
+      );
 
-    const receipts = db.receipts
+    const receiptMatches = db.receipts
       .filter((r) =>
         matchesQuery(q, [
           r.receiptNumber,
@@ -104,10 +110,9 @@ export const GlobalSearchOverlay: React.FC<GlobalSearchOverlayProps> = ({ onClos
           r.createdBy,
           r.remarks,
         ])
-      )
-      .slice(0, 8);
+      );
 
-    const products = db.products
+    const productMatches = db.products
       .filter((p) =>
         matchesQuery(q, [
           p.productCode,
@@ -128,10 +133,9 @@ export const GlobalSearchOverlay: React.FC<GlobalSearchOverlayProps> = ({ onClos
           p.certificateNo,
           p.notes,
         ])
-      )
-      .slice(0, 8);
+      );
 
-    const estimates = db.estimates
+    const estimateMatches = db.estimates
       .filter((e) =>
         matchesQuery(q, [
           e.estimateNumber,
@@ -141,22 +145,35 @@ export const GlobalSearchOverlay: React.FC<GlobalSearchOverlayProps> = ({ onClos
           e.notes,
           ...e.items.flatMap((it) => [it.description, it.huid, it.quality]),
         ])
-      )
-      .slice(0, 5);
+      );
 
-    return { customers, invoices, receipts, products, estimates };
+    return {
+      customers: customerMatches.slice(0, 8),
+      invoices: invoiceMatches.slice(0, 8),
+      receipts: receiptMatches.slice(0, 8),
+      products: productMatches.slice(0, 8),
+      estimates: estimateMatches.slice(0, 5),
+      totals: {
+        customers: customerMatches.length,
+        invoices: invoiceMatches.length,
+        receipts: receiptMatches.length,
+        products: productMatches.length,
+        estimates: estimateMatches.length,
+      },
+    };
   }, [db, q]);
 
   if (!q) return null;
 
   const totalCount =
-    results.customers.length +
-    results.invoices.length +
-    results.receipts.length +
-    results.products.length +
-    results.estimates.length;
+    results.totals.customers +
+    results.totals.invoices +
+    results.totals.receipts +
+    results.totals.products +
+    results.totals.estimates;
 
   const finish = () => {
+    setGlobalSearch('');
     onClose();
   };
 
@@ -193,7 +210,11 @@ export const GlobalSearchOverlay: React.FC<GlobalSearchOverlayProps> = ({ onClos
               {results.customers.length > 0 && (
                 <div className="pb-2">
                   <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-ink-muted flex items-center gap-1.5">
-                    <Users className="w-3 h-3" /> Customers ({results.customers.length})
+                    <Users className="w-3 h-3" /> Customers ({results.customers.length}
+                    {results.totals.customers > results.customers.length
+                      ? ` of ${results.totals.customers}`
+                      : ''}
+                    )
                   </div>
                   {results.customers.map((c) => (
                     <button
@@ -226,7 +247,11 @@ export const GlobalSearchOverlay: React.FC<GlobalSearchOverlayProps> = ({ onClos
               {results.invoices.length > 0 && (
                 <div className="py-2">
                   <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-ink-muted flex items-center gap-1.5">
-                    <FileText className="w-3 h-3" /> Invoices &amp; Order Refs ({results.invoices.length})
+                    <FileText className="w-3 h-3" /> Invoices &amp; Order Refs ({results.invoices.length}
+                    {results.totals.invoices > results.invoices.length
+                      ? ` of ${results.totals.invoices}`
+                      : ''}
+                    )
                   </div>
                   {results.invoices.map((inv) => (
                     <button
@@ -263,7 +288,11 @@ export const GlobalSearchOverlay: React.FC<GlobalSearchOverlayProps> = ({ onClos
               {results.receipts.length > 0 && (
                 <div className="py-2">
                   <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-ink-muted flex items-center gap-1.5">
-                    <Wallet className="w-3 h-3" /> Receipts ({results.receipts.length})
+                    <Wallet className="w-3 h-3" /> Receipts ({results.receipts.length}
+                    {results.totals.receipts > results.receipts.length
+                      ? ` of ${results.totals.receipts}`
+                      : ''}
+                    )
                   </div>
                   {results.receipts.map((r) => (
                     <button
@@ -296,7 +325,11 @@ export const GlobalSearchOverlay: React.FC<GlobalSearchOverlayProps> = ({ onClos
               {results.products.length > 0 && (
                 <div className="py-2">
                   <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-ink-muted flex items-center gap-1.5">
-                    <Gem className="w-3 h-3" /> Products ({results.products.length})
+                    <Gem className="w-3 h-3" /> Products ({results.products.length}
+                    {results.totals.products > results.products.length
+                      ? ` of ${results.totals.products}`
+                      : ''}
+                    )
                   </div>
                   {results.products.map((p) => (
                     <button
@@ -304,7 +337,8 @@ export const GlobalSearchOverlay: React.FC<GlobalSearchOverlayProps> = ({ onClos
                       type="button"
                       onClick={() => {
                         setActivePage('products');
-                        finish();
+                        setGlobalSearch(p.productCode);
+                        onClose();
                       }}
                       className="w-full text-left px-3 py-2 rounded-lg hover:bg-subtle flex items-center justify-between gap-3 text-xs cursor-pointer"
                     >
@@ -329,7 +363,11 @@ export const GlobalSearchOverlay: React.FC<GlobalSearchOverlayProps> = ({ onClos
               {results.estimates.length > 0 && (
                 <div className="py-2">
                   <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-ink-muted flex items-center gap-1.5">
-                    <FileSpreadsheet className="w-3 h-3" /> Estimates ({results.estimates.length})
+                    <FileSpreadsheet className="w-3 h-3" /> Estimates ({results.estimates.length}
+                    {results.totals.estimates > results.estimates.length
+                      ? ` of ${results.totals.estimates}`
+                      : ''}
+                    )
                   </div>
                   {results.estimates.map((e) => (
                     <button
@@ -337,7 +375,8 @@ export const GlobalSearchOverlay: React.FC<GlobalSearchOverlayProps> = ({ onClos
                       type="button"
                       onClick={() => {
                         setActivePage('estimates');
-                        finish();
+                        setGlobalSearch(e.estimateNumber);
+                        onClose();
                       }}
                       className="w-full text-left px-3 py-2 rounded-lg hover:bg-subtle flex items-center justify-between gap-3 text-xs cursor-pointer"
                     >

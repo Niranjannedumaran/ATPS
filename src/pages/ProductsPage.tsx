@@ -66,12 +66,29 @@ export const ProductsPage: React.FC = () => {
     return db.products.filter((p) => {
       if (catFilter !== 'ALL' && p.category !== catFilter) return false;
       if (!query) return true;
-      return (
-        p.name.toLowerCase().includes(query) ||
-        p.productCode.toLowerCase().includes(query) ||
-        (p.huid ?? '').toLowerCase().includes(query) ||
-        p.quality.toLowerCase().includes(query)
-      );
+      const haystack = [
+        p.name,
+        p.productCode,
+        p.category,
+        p.productType,
+        p.metalType,
+        p.quality,
+        p.hsnCode,
+        p.huid,
+        p.sku,
+        p.barcode,
+        p.designNumber,
+        p.serialNumber,
+        p.batchNumber,
+        p.supplier,
+        p.certificateNo,
+        p.description,
+        p.notes,
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      return query.split(/\s+/).filter(Boolean).every((t) => haystack.includes(t));
     });
   }, [db.products, query, catFilter]);
 
@@ -505,10 +522,16 @@ export const ProductsPage: React.FC = () => {
                   onChange={(e) => setForm((f) => ({ ...f, barcode: e.target.value }))}
                 />
               </Field>
-              <Field label="Serial / Batch No">
+              <Field label="Serial No">
                 <Input
                   value={form.serialNumber}
                   onChange={(e) => setForm((f) => ({ ...f, serialNumber: e.target.value }))}
+                />
+              </Field>
+              <Field label="Batch No">
+                <Input
+                  value={form.batchNumber}
+                  onChange={(e) => setForm((f) => ({ ...f, batchNumber: e.target.value }))}
                 />
               </Field>
               <Field label="Stone Origin">
@@ -555,7 +578,14 @@ export const ProductsPage: React.FC = () => {
               </Field>
             </div>
           </details>
-          <Field label="Description / Notes">
+          <Field label="Description">
+            <Textarea
+              value={form.description}
+              onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
+              rows={2}
+            />
+          </Field>
+          <Field label="Internal Notes">
             <Textarea
               value={form.notes}
               onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))}

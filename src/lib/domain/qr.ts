@@ -98,7 +98,8 @@ export function isTokenValid(params: {
   if (params.expiresAt) {
     const nowMs = (params.now ?? new Date()).getTime();
     const expMs = new Date(params.expiresAt).getTime();
-    if (!Number.isNaN(expMs) && nowMs > expMs) {
+    // A malformed/unparseable expiry must never silently make a token valid forever.
+    if (Number.isNaN(expMs) || nowMs > expMs) {
       return { valid: false, reason: 'expired' };
     }
   }

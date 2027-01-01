@@ -66,6 +66,10 @@ export const ExpensesPage: React.FC = () => {
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!expenseDate || Number.isNaN(new Date(expenseDate).getTime())) {
+      toast.error('Please select a valid expense date.');
+      return;
+    }
     if (!Number.isFinite(amount) || amount <= 0) {
       toast.error('Enter a valid expense amount greater than zero.');
       return;
@@ -171,8 +175,13 @@ export const ExpensesPage: React.FC = () => {
                 ))}
               </Select>
             </Field>
-            <Field label="Date">
-              <Input type="date" value={expenseDate} onChange={(e) => setExpenseDate(e.target.value)} />
+            <Field label="Date" required>
+              <Input
+                required
+                type="date"
+                value={expenseDate}
+                onChange={(e) => setExpenseDate(e.target.value)}
+              />
             </Field>
             <Field label="Amount (₹)" required>
               <Input

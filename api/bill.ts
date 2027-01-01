@@ -82,6 +82,7 @@ interface InvoiceLike {
   exchange?: {
     enabled?: boolean;
     assessedValue?: number;
+    taxTreatment?: 'before_gst' | 'after_gst';
   };
   metalWeightSubtotals?: Array<{
     metalType?: string;
@@ -720,10 +721,9 @@ export function buildPdfBuffer(
     doc.text(truncateToWidth(doc, val, 46), margin + 16, y + 9 + i * 4.2);
   });
 
-  const totalDiscount =
-    Number(invoice.invoiceDiscount ?? 0) + Number(invoice.totalItemDiscounts ?? 0);
+  // Discounts are already netted into taxableSubtotal; only after-GST exchange is
+  // shown as a separate deduction row so the totals column reconciles.
   const rows: Array<[string, string, boolean?]> = [];
-  if (totalDiscount > 0) rows.push(['Total Discount', `-${fmtRs(totalDiscount)}`]);
   rows.push(['Taxable Amount', fmtRs(invoice.taxableSubtotal)]);
   if (invoice.supplyType === 'intra_state') {
     rows.push(['CGST', fmtRs(invoice.cgstTotal)]);
@@ -731,7 +731,10 @@ export function buildPdfBuffer(
   } else {
     rows.push(['IGST', fmtRs(invoice.igstTotal)]);
   }
-  if (invoice.exchange?.enabled) {
+  if (
+    invoice.exchange?.enabled &&
+    (invoice.exchange.taxTreatment ?? 'after_gst') !== 'before_gst'
+  ) {
     rows.push(['Old Gold Exchange', `-${fmtRs(invoice.exchange.assessedValue)}`]);
   }
   if (Number(invoice.roundOff ?? 0) !== 0) rows.push(['Round Off', fmtRs(invoice.roundOff)]);
@@ -869,12 +872,14 @@ export default async function handler(req: ReqLike, res: ResLike) {
       res.status(403).send('This invoice PDF link has been revoked.');
       return;
     }
-    if (tokRec.expiresAt && Date.now() > new Date(tokRec.expiresAt).getTime()) {
-      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-      res.status(410).send('This invoice PDF link has expired.');
-      return;
+    if (tokRec.expiresAt) {
+      const expMs = new Date(tokRec.expiresAt).getTime();
+      if (Number.isNaN(expMs) || Date.now() > expMs) {
+        res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+        res.status(410).send('This invoice PDF link has expired.');
+        return;
+      }
     }
-
     const invoice = (state.invoices ?? []).find((i) => i.id === tokRec.invoiceId);
     if (!invoice) {
       res.setHeader('Content-Type', 'text/plain; charset=utf-8');

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   LayoutDashboard,
   Users,
@@ -30,7 +30,8 @@ import {
 import { useCrm } from '@/context/CrmContext';
 import { useToast } from '@/context/ToastContext';
 import type { AdminProfile, NavPage } from '@/types/models';
-import { cn } from '@/lib/utils';
+import { cn, todayISO } from '@/lib/utils';
+import { getEffectiveDailyRates } from '@/lib/domain/dailyRates';
 import { GlobalSearchOverlay } from '@/components/search/GlobalSearchModal';
 import { Button, Field, Input, Modal } from '@/components/ui/Primitives';
 
@@ -89,6 +90,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     setGlobalSearch,
     theme,
     toggleTheme,
+    hasPermission,
   } = useCrm();
   const toast = useToast();
 
@@ -140,13 +142,28 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     toast.success('Your password has been updated securely (SHA-256 hashed).');
   };
 
+  const PAGE_PERMISSION: Partial<Record<NavPage, 'manage_admins' | 'manage_settings'>> = {
+    admins: 'manage_admins',
+    settings: 'manage_settings',
+  };
+  const canAccessPage = (id: NavPage) => {
+    const perm = PAGE_PERMISSION[id];
+    return !perm || hasPermission(perm);
+  };
+
+  useEffect(() => {
+    if (!canAccessPage(activePage)) setActivePage('dashboard');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activePage, activeAdmin, hasPermission, setActivePage]);
+
   const notifications = useMemo(() => {
     const items: { id: string; title: string; subtitle: string; page: NavPage }[] = [];
-    if (db.metalRates.length === 0) {
+    const dailyRates = getEffectiveDailyRates(db.settings, todayISO());
+    if (!dailyRates.hasRates) {
       items.push({
         id: 'rate-empty',
-        title: 'Daily gold rates not set',
-        subtitle: 'Enter today’s 22K / 24K / Silver rates manually.',
+        title: dailyRates.expired ? 'Daily gold rates expired' : 'Daily gold rates not set',
+        subtitle: 'Enter today’s Gold / Silver rates in Daily Rates.',
         page: 'rates',
       });
     }
@@ -169,7 +186,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
       });
     }
     return items;
-  }, [db.metalRates.length, db.invoices, db.products]);
+  }, [db.settings, db.invoices, db.products]);
 
   const currentDateLabel = new Date().toLocaleDateString('en-IN', {
     weekday: 'short',
@@ -181,10 +198,13 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const handleNav = (id: NavPage) => {
     setActivePage(id);
     setMobileOpen(false);
+    setSearchOpen(false);
+    setGlobalSearch('');
   };
 
   const renderNavLinks = (isMobile = false) => {
-    const groups = Array.from(new Set(NAV_ITEMS.map((i) => i.group)));
+    const visibleItems = NAV_ITEMS.filter((i) => canAccessPage(i.id));
+    const groups = Array.from(new Set(visibleItems.map((i) => i.group)));
     return (
       <nav className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-2.5 py-3 space-y-4">
         {groups.map((group) => (
@@ -195,7 +215,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               </div>
             )}
             <div className="space-y-0.5">
-              {NAV_ITEMS.filter((i) => i.group === group).map((item) => {
+              {visibleItems.filter((i) => i.group === group).map((item) => {
                 const Icon = item.icon;
                 const active =
                   activePage === item.id || (activePage === 'customer-detail' && item.id === 'customers');
@@ -592,7 +612,13 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
       <Modal
         open={pwModalOpen}
-        onClose={() => setPwModalOpen(false)}
+        onClose={() => {
+          setPwModalOpen(false);
+          setCurPw('');
+          setNewPw('');
+          setConfirmPw('');
+          setPwError('');
+        }}
         title={`Change Password — ${activeAdmin.displayName}`}
         subtitle="Passwords are hashed with SHA-256 and synced to Supabase."
         maxWidth="max-w-sm"

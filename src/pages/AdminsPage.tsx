@@ -17,10 +17,11 @@ import {
 } from '@/components/ui/Primitives';
 import { ALL_PERMISSIONS } from '@/lib/db/defaults';
 import { formatINR } from '@/lib/domain/money';
+import { receiptPaymentParts } from '@/lib/domain/payments';
 import type { AdminProfile, AdminRole, PermissionKey } from '@/types/models';
 
 export const AdminsPage: React.FC = () => {
-  const { db, updateAdminProfile, activeAdmin, switchAdmin } = useCrm();
+  const { db, updateAdminProfile, activeAdmin, switchAdmin, hasPermission } = useCrm();
   const toast = useToast();
 
   const [editing, setEditing] = useState<AdminProfile | null>(null);
@@ -61,7 +62,7 @@ export const AdminsPage: React.FC = () => {
       if (!s) continue;
       s.receipts += 1;
       s.collections += r.amountReceived;
-      for (const sp of r.splitPayments) {
+      for (const sp of receiptPaymentParts(r)) {
         if (sp.method === 'cash') s.cash += sp.amount;
         else s.digital += sp.amount;
       }
@@ -167,9 +168,11 @@ export const AdminsPage: React.FC = () => {
                       Switch
                     </Button>
                   )}
-                  <Button variant="outline" size="sm" onClick={() => openEdit(adm)}>
-                    <Edit3 className="w-3.5 h-3.5" /> Edit
-                  </Button>
+                  {hasPermission('manage_admins') && (
+                    <Button variant="outline" size="sm" onClick={() => openEdit(adm)}>
+                      <Edit3 className="w-3.5 h-3.5" /> Edit
+                    </Button>
+                  )}
                 </div>
               </CardHeader>
               <CardBody className="space-y-3 text-xs">

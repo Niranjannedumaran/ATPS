@@ -45,4 +45,38 @@ describe('Administrator credentials are stored hashed', () => {
     expect(normalized.admins[0].password).toBe(DEFAULT_ADMIN_PASSWORD_HASHES.father);
     expect(normalized.admins[1].password).toBe('');
   });
+
+  it('never promotes an admin to owner based on editable username/display name', () => {
+    const db = createInitialEmptyDatabase();
+    const target = db.admins.find((a) => a.id === 'admin-03');
+    if (!target) throw new Error('admin-03 fixture missing');
+    target.displayName = 'Father';
+    target.username = 'father';
+    target.role = 'billing_operator';
+    target.isOwner = false;
+    target.permissions = ['view'];
+    const normalized = normalizeDatabaseState(db);
+    const spoofed = normalized.admins.find((a) => a.id === 'admin-03');
+    expect(spoofed?.isOwner).toBe(false);
+    expect(spoofed?.role).toBe('billing_operator');
+    expect(spoofed?.permissions).toEqual(['view']);
+    expect(normalized.admins.find((a) => a.id === 'admin-01')?.isOwner).toBe(true);
+  });
+
+  it('normalizes legacy state with missing arrays instead of throwing', () => {
+    const legacy = createInitialEmptyDatabase() as unknown as Record<string, unknown>;
+    delete legacy.expenses;
+    delete legacy.paymentReversals;
+    delete legacy.qrTokens;
+    delete legacy.qrAccessLogs;
+    delete legacy.inventoryMovements;
+    delete legacy.sequences;
+    const normalized = normalizeDatabaseState(legacy as never);
+    expect(normalized.expenses).toEqual([]);
+    expect(normalized.paymentReversals).toEqual([]);
+    expect(normalized.qrTokens).toEqual([]);
+    expect(normalized.qrAccessLogs).toEqual([]);
+    expect(normalized.inventoryMovements).toEqual([]);
+    expect(normalized.sequences.invoiceSeq).toBe(0);
+  });
 });

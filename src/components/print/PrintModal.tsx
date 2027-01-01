@@ -4,6 +4,7 @@ import { useCrm } from '@/context/CrmContext';
 import { useToast } from '@/context/ToastContext';
 import { Button } from '@/components/ui/Primitives';
 import { formatINR } from '@/lib/domain/money';
+import { receiptPaymentParts } from '@/lib/domain/payments';
 import { amountToIndianWords } from '@/lib/domain/numberToWords';
 import { NIL, joinOrNil, nilIfBlank, qtyDisplay } from '@/lib/domain/display';
 import { formatDateIN } from '@/lib/utils';
@@ -729,14 +730,6 @@ export const PrintOverlays: React.FC = () => {
               <div className="rounded-xl border border-slate-200 shadow-[0_2px_10px_rgba(12,59,78,0.07)] overflow-hidden bg-white">
               <table className="w-full border-collapse text-[10px]">
                 <tbody>
-                  {(invoice.invoiceDiscount > 0 || invoice.totalItemDiscounts > 0) && (
-                    <tr className="text-rose-700">
-                      <td className="px-3 py-1.5 border-b border-slate-200">Total Discount</td>
-                      <td className="px-3 py-1.5 text-right tabular-nums border-b border-slate-200">
-                        -{(invoice.invoiceDiscount + invoice.totalItemDiscounts).toFixed(2)}
-                      </td>
-                    </tr>
-                  )}
                   <tr>
                     <td className="px-3 py-1.5 text-slate-600 border-b border-slate-100">Taxable Amount</td>
                     <td className="px-3 py-1.5 text-right tabular-nums font-medium border-b border-slate-100">
@@ -766,14 +759,15 @@ export const PrintOverlays: React.FC = () => {
                       </td>
                     </tr>
                   )}
-                  {invoice.exchange?.enabled && (
-                    <tr className="text-amber-800">
-                      <td className="px-3 py-1.5 border-b border-slate-100">Old Gold Exchange</td>
-                      <td className="px-3 py-1.5 text-right tabular-nums border-b border-slate-100">
-                        -{invoice.exchange.assessedValue.toFixed(2)}
-                      </td>
-                    </tr>
-                  )}
+                  {invoice.exchange?.enabled &&
+                    (invoice.exchange.taxTreatment ?? 'after_gst') !== 'before_gst' && (
+                      <tr className="text-amber-800">
+                        <td className="px-3 py-1.5 border-b border-slate-100">Old Gold Exchange</td>
+                        <td className="px-3 py-1.5 text-right tabular-nums border-b border-slate-100">
+                          -{invoice.exchange.assessedValue.toFixed(2)}
+                        </td>
+                      </tr>
+                    )}
                   {invoice.roundOff !== 0 && (
                     <tr>
                       <td className="px-3 py-1.5 text-slate-600 border-b border-slate-100">Round Off</td>
@@ -993,7 +987,7 @@ export const PrintOverlays: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
-                  {receipt.splitPayments.map((sp, idx) => (
+                  {receiptPaymentParts(receipt).map((sp, idx) => (
                     <tr key={idx}>
                       <td className="px-3 py-2 text-center tabular-nums text-slate-500">{idx + 1}</td>
                       <td className="px-3 py-2 uppercase font-semibold text-slate-800">

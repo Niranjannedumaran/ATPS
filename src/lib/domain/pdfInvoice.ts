@@ -422,9 +422,10 @@ export function buildInvoicePdfDoc(invoice: Invoice, settings: ShopSettings): js
     doc.text(truncateToWidth(doc, val, 54), margin + 14, y + 8 + i * 4);
   });
 
-  const totalDiscount = (invoice.invoiceDiscount || 0) + (invoice.totalItemDiscounts || 0);
+  // Discounts are already netted into taxableSubtotal, so they must not appear as
+  // another deduction row above it. Only post-GST (after_gst) exchange is a separate
+  // deduction; before_gst exchange is already inside taxableSubtotal.
   const rows: Array<[string, string, boolean?]> = [];
-  if (totalDiscount > 0) rows.push(['Total Discount', `-${fmtRs(totalDiscount)}`]);
   rows.push(['Taxable Amount', fmtRs(invoice.taxableSubtotal)]);
   if (invoice.supplyType === 'intra_state') {
     rows.push(['CGST', fmtRs(invoice.cgstTotal)]);
@@ -432,7 +433,10 @@ export function buildInvoicePdfDoc(invoice: Invoice, settings: ShopSettings): js
   } else {
     rows.push(['IGST', fmtRs(invoice.igstTotal)]);
   }
-  if (invoice.exchange?.enabled) {
+  if (
+    invoice.exchange?.enabled &&
+    (invoice.exchange.taxTreatment ?? 'after_gst') !== 'before_gst'
+  ) {
     rows.push(['Old Gold Exchange', `-${fmtRs(invoice.exchange.assessedValue)}`]);
   }
   if (invoice.roundOff !== 0) rows.push(['Round Off', fmtRs(invoice.roundOff)]);

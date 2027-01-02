@@ -244,20 +244,20 @@ let cachedHallmarkDataUrl: string | null = null;
 async function loadHallmarkLogoDataUrl(origin: string): Promise<string | null> {
   if (cachedHallmarkDataUrl) return cachedHallmarkDataUrl;
   try {
-    const diskPath = path.join(process.cwd(), 'public', 'bis-hallmark-logo.png');
+    const diskPath = path.join(process.cwd(), 'public', 'bis-hallmark-logo-print.jpg');
     if (fs.existsSync(diskPath)) {
       const buf = fs.readFileSync(diskPath);
-      cachedHallmarkDataUrl = `data:image/png;base64,${buf.toString('base64')}`;
+      cachedHallmarkDataUrl = `data:image/jpeg;base64,${buf.toString('base64')}`;
       return cachedHallmarkDataUrl;
     }
   } catch {
     // Fall back to HTTP fetch from deployed origin
   }
   try {
-    const res = await fetch(`${origin}/bis-hallmark-logo.png`);
+    const res = await fetch(`${origin}/bis-hallmark-logo-print.jpg`);
     if (res.ok) {
       const arr = await res.arrayBuffer();
-      cachedHallmarkDataUrl = `data:image/png;base64,${Buffer.from(arr).toString('base64')}`;
+      cachedHallmarkDataUrl = `data:image/jpeg;base64,${Buffer.from(arr).toString('base64')}`;
       return cachedHallmarkDataUrl;
     }
   } catch {
@@ -318,7 +318,7 @@ export function buildPdfBuffer(
   y += 8.5;
   if (hallmarkDataUrl) {
     try {
-      doc.addImage(hallmarkDataUrl, 'PNG', rightEdge - 17, 15, 16, 14.5);
+      doc.addImage(hallmarkDataUrl, 'JPEG', rightEdge - 17, 15, 16, 14.5);
     } catch {
       // Skip image only if decoding fails
     }

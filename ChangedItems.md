@@ -4,10 +4,12 @@
 
 - **Fixed scanned QR showing inaccessible page / 500 error**: moved the embedded Bastliga One font data used by `api/bill.ts` inside `api/` (`api/_bastligaFont.ts`) so the Vercel serverless function bundles cleanly; the previous cross-folder import caused `FUNCTION_INVOCATION_FAILED` on `/bill/<token>.pdf`.
 - **QR codes printed from localhost now use the deployed public URL** (`https://atps-kappa.vercel.app`) instead of `http://localhost:5173`, so phone scans work when printing while developing locally. Explicit Settings → Public Portal / LAN URL still overrides, and normal deployed/custom domains keep using their own origin.
+- **Shrank the QR bill PDF from ~16 MB to well under 1 MB** for fast phone loading: the BIS hallmark logo is now embedded from a 480×480 print JPEG (`public/bis-hallmark-logo-print.jpg`) instead of the 2000×2000 PNG that jsPDF stored as 16 MB of raw pixels.
 - Verified the live `/bill/<token>.pdf` endpoint returns `application/pdf` (HTTP 200) after deployment.
 
 ### Files modified
-- `api/bill.ts`, `api/_bastligaFont.ts` (new), `src/lib/domain/qr.ts`, `ChangedItems.md`
+- `api/bill.ts`, `src/lib/domain/qr.ts`, `src/components/print/PrintModal.tsx`, `ChangedItems.md`
+- `public/bis-hallmark-logo-print.jpg` (new, print/PDF-optimized hallmark logo)
 
 ---
 

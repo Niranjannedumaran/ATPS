@@ -54,7 +54,7 @@ export const QrCodeSvg: React.FC<QrCodeSvgProps> = ({
   return (
     <div className={`inline-flex flex-col items-center text-center ${className}`}>
       {label && (
-        <div className="text-[8.5px] font-bold uppercase tracking-[0.14em] text-[#0c3b4e]/75 mb-1 leading-tight max-w-[116px]">
+        <div className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-[#0c3b4e]/75 mb-1 leading-tight max-w-[116px]">
           {label}
         </div>
       )}
@@ -72,11 +72,11 @@ export const QrCodeSvg: React.FC<QrCodeSvgProps> = ({
             style={{ width: size, height: size, imageRendering: 'pixelated' }}
           />
         ) : (
-          <div className="text-[8px] text-slate-400">QR...</div>
+          <div className="text-[9px] text-slate-400">QR...</div>
         )}
       </div>
       {sublabel && (
-        <div className="text-[7.5px] text-slate-500 mt-0.5 leading-tight max-w-[116px] break-all">
+        <div className="text-[8.5px] text-slate-500 mt-0.5 leading-tight max-w-[116px] break-all">
           {sublabel}
         </div>
       )}

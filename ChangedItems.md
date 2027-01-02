@@ -1,5 +1,18 @@
 # ChangedItems.md — R.JewelleryShopCRM (APTS Jewellers)
 
+## Printed Invoice & QR Bill PDF: Text One Size Larger (2027-01-02)
+
+- **Browser print preview / Print button**: bumped invoice text sizes by one step for better print legibility — top labels, customer/consignee details, invoice details, item table headers and rows, item detail lines (Ref/HUID/wastage/labour), totals, weight summary, amount in words, bank details, summary box, declaration and footer. Shared QR labels and detail rows were enlarged as well.
+- **QR-scanned PDF (`api/bill.ts`)**: enlarged the corresponding fonts by one step (shop name, address, customer/invoice details, table header, item rows and detail lines, totals, weight summary, amount in words, bank labels, QR labels, summary card and declaration) so the PDF still matches the print preview.
+- Verified print preview and generated PDFs remain **1 page on A4 and Letter** for 1-item, 2-item and 4-item invoices; table values, purity (`22K / 916`), QR codes, deity/hallmark artwork and signature all render cleanly.
+
+### Files modified
+- `src/components/print/PrintModal.tsx`, `src/components/qr/QrCodeSvg.tsx`
+- `api/bill.ts`
+- `ChangedItems.md`
+
+---
+
 ## Dashboard Monthly View, Daily Metal Rate History & Separate Yearly Audit (2027-01-02)
 
 - **Dashboard keeps the monthly view**: the Sales & Collection Trend now defaults to **Month** (previously 30D), while the KPI cards continue showing Today's and Monthly Sales / Collections. Full-year reporting was not mixed into the dashboard.

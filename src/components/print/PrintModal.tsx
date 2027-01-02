@@ -58,6 +58,19 @@ const ShopBrandMark: React.FC<{ logoDataUrl?: string; className?: string }> = ({
   return <JewelleryCrest className={className} />;
 };
 
+/** Requested devotional artwork shown on the left side of every printed invoice/receipt. */
+const DeityBrandMark: React.FC<{ className?: string }> = ({ className }) => (
+  <div
+    className={`w-[58px] h-[70px] rounded-xl border border-[#c5a059]/60 bg-black overflow-hidden shrink-0 shadow-sm ${className ?? ''}`}
+  >
+    <img
+      src="/deity-logo.jpeg"
+      alt="Temple deity"
+      className="block w-full h-full object-cover"
+    />
+  </div>
+);
+
 /** Section heading with a small gold rule, used across invoice & receipt sheets. */
 const DocSectionTitle: React.FC<{ children: React.ReactNode; className?: string }> = ({
   children,
@@ -76,7 +89,9 @@ const UpiScanBox: React.FC<{ upiId?: string; qrDataUrl?: string }> = ({ upiId, q
   if (!upiId && !qrDataUrl) return null;
   return (
     <div className="flex flex-col items-center justify-center text-center">
-      <div className="text-[9px] font-bold uppercase tracking-wider text-slate-600 mb-1.5">Scan to Pay</div>
+      <div className="text-[8.5px] font-bold uppercase tracking-[0.14em] text-[#0c3b4e]/75 mb-1 leading-tight">
+        Scan to Pay
+      </div>
       {qrDataUrl ? (
         <img
           src={qrDataUrl}
@@ -368,9 +383,14 @@ export const PrintOverlays: React.FC = () => {
             <div className="text-right text-slate-500 font-medium">{copyLabel}</div>
           </div>
 
-          {/* Showroom Header flanked by Crest & BIS Hallmark */}
+          {/* Showroom Header flanked by Deity Artwork & BIS Hallmark */}
           <div className="flex items-center justify-between gap-4 px-6 py-4 print:py-2.5 border-b border-slate-200">
-            <ShopBrandMark logoDataUrl={db.settings.logoDataUrl} />
+            <div className="flex items-center gap-2 shrink-0">
+              <DeityBrandMark />
+              {db.settings.logoDataUrl && (
+                <ShopBrandMark logoDataUrl={db.settings.logoDataUrl} className="w-10 h-10 rounded-xl" />
+              )}
+            </div>
             <div className="text-center flex-1 space-y-0.5">
               <h1 className="text-[23px] font-bold tracking-wide text-[#0c3b4e] leading-tight">
                 {nilIfBlank(invoice.shopSnapshot.shopName)}
@@ -525,7 +545,9 @@ export const PrintOverlays: React.FC = () => {
                   {invoice.items.map((it, i) => (
                     <tr
                       key={it.id}
-                      className="align-top even:bg-[#faf7ef]/70 print:even:bg-slate-50"
+                      className={`align-top even:bg-[#faf7ef]/70 print:even:bg-slate-50 ${
+                        i === 3 ? 'print:break-before-page' : ''
+                      }`}
                     >
                       <td className="px-1.5 py-2.5 text-center tabular-nums text-slate-400 font-semibold">{i + 1}</td>
                       <td className="px-2 py-2.5">
@@ -535,43 +557,61 @@ export const PrintOverlays: React.FC = () => {
                             [{nilIfBlank(it.metalType)}]
                           </span>
                         </div>
-                        <div className="flex flex-wrap gap-x-2 gap-y-0.5 text-[8px] text-slate-500 mt-1 leading-snug">
-                          {it.customerItemRef && (
-                            <span>
-                              Ref: <strong className="font-medium text-slate-700">{it.customerItemRef}</strong>
-                            </span>
-                          )}
-                          <span>
-                            HUID: <strong className="font-medium text-slate-700">{nilIfBlank(it.huid)}</strong>
-                          </span>
-                          <span>
-                            Qty: <strong className="font-medium text-slate-700">{qtyDisplay(it.quantity)}</strong>
-                          </span>
-                          <span>
-                            Wastage({it.wastageMode}): {formatINR(it.computed.wastage, { decimals: 0 })}
-                          </span>
-                          {it.computed.wastageWeight > 0 && (
-                            <span>
-                              Wastage Wt: {it.computed.wastageWeight.toFixed(3)} g · Billable Wt:{' '}
-                              {it.computed.billableWeight.toFixed(3)} g
-                            </span>
-                          )}
-                          <span>
-                            Labour({it.labourMode}): {formatINR(it.computed.labour, { decimals: 0 })}
-                          </span>
-                          {it.computed.stoneCharges > 0 && (
-                            <span>Stone: {formatINR(it.computed.stoneCharges, { decimals: 0 })}</span>
-                          )}
-                          {it.computed.otherCharges > 0 && (
-                            <span>Other: {formatINR(it.computed.otherCharges, { decimals: 0 })}</span>
-                          )}
-                          {it.discount > 0 && (
-                            <span>Disc: {formatINR(it.discount, { decimals: 0 })}</span>
-                          )}
-                          {it.useManualOverride && (
-                            <span>Override Adj: {formatINR(it.computed.overrideAdjustment)}</span>
-                          )}
-                        </div>
+                        {(() => {
+                          const details: React.ReactNode[] = [];
+                          if (it.customerItemRef) {
+                            details.push(
+                              <span key="ref">
+                                Ref:{' '}
+                                <strong className="font-medium text-slate-700">{it.customerItemRef}</strong>
+                              </span>
+                            );
+                          }
+                          if (it.huid && it.huid.trim()) {
+                            details.push(
+                              <span key="huid">
+                                HUID:{' '}
+                                <strong className="font-medium text-slate-700">{it.huid.trim()}</strong>
+                              </span>
+                            );
+                          }
+                          if (typeof it.quantity === 'number' && it.quantity > 0) {
+                            details.push(
+                              <span key="qty">
+                                Qty:{' '}
+                                <strong className="font-medium text-slate-700">
+                                  {qtyDisplay(it.quantity)}
+                                </strong>
+                              </span>
+                            );
+                          }
+                          if (it.discount > 0) {
+                            details.push(
+                              <span key="disc">
+                                Disc:{' '}
+                                <strong className="font-medium text-slate-700">
+                                  {formatINR(it.discount, { decimals: 0 })}
+                                </strong>
+                              </span>
+                            );
+                          }
+                          if (it.useManualOverride) {
+                            details.push(
+                              <span key="override">
+                                Override Adj:{' '}
+                                <strong className="font-medium text-slate-700">
+                                  {formatINR(it.computed.overrideAdjustment)}
+                                </strong>
+                              </span>
+                            );
+                          }
+                          if (details.length === 0) return null;
+                          return (
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[8px] text-slate-500 mt-1 leading-snug">
+                              {details}
+                            </div>
+                          );
+                        })()}
                       </td>
                       <td className="px-1.5 py-2.5 text-center">{nilIfBlank(it.hsnCode)}</td>
                       <td className="px-1.5 py-2.5 text-center font-medium">{nilIfBlank(it.quality)}</td>
@@ -674,29 +714,31 @@ export const PrintOverlays: React.FC = () => {
 
           {/* Bottom Split: Bank Details | Scan to Pay | Totals Box */}
           <div className="print-break-avoid grid grid-cols-12 gap-4 px-6 py-4 print:py-2.5 border-t border-slate-200 items-start">
-            <div className="col-span-4 space-y-1 text-[10px] text-slate-700">
-              <div className="font-bold uppercase tracking-[0.12em] text-[8.5px] text-[#0c3b4e]/75 mb-1.5">
+            <div className="col-span-4 flex flex-col text-[10px] text-slate-700">
+              <div className="mb-1 text-[8.5px] font-bold uppercase tracking-[0.14em] text-[#0c3b4e]/75 leading-tight">
                 Bank Details
               </div>
-              <div>
-                <span className="text-slate-500">Bank: </span>
-                <strong>{nilIfBlank(invoice.shopSnapshot.bankName)}</strong>
-              </div>
-              <div>
-                <span className="text-slate-500">A/C No: </span>
-                <strong>{nilIfBlank(invoice.shopSnapshot.accountNumber)}</strong>
-              </div>
-              <div>
-                <span className="text-slate-500">IFSC: </span>
-                <strong>{nilIfBlank(invoice.shopSnapshot.ifscCode)}</strong>
-              </div>
-              <div>
-                <span className="text-slate-500">Branch: </span>
-                <strong>{nilIfBlank(invoice.shopSnapshot.branch)}</strong>
-              </div>
-              <div>
-                <span className="text-slate-500">UPI ID: </span>
-                <strong>{nilIfBlank(invoice.shopSnapshot.upiId)}</strong>
+              <div className="rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 print:py-2 shadow-[0_2px_10px_rgba(12,59,78,0.07)] grid grid-cols-[54px_1fr] gap-x-2 gap-y-1 text-[10px] leading-snug">
+                <span className="text-slate-500">Bank</span>
+                <strong className="font-semibold text-slate-800 break-words">
+                  {nilIfBlank(invoice.shopSnapshot.bankName)}
+                </strong>
+                <span className="text-slate-500">A/C No</span>
+                <strong className="font-semibold text-slate-800 break-all tabular-nums">
+                  {nilIfBlank(invoice.shopSnapshot.accountNumber)}
+                </strong>
+                <span className="text-slate-500">IFSC</span>
+                <strong className="font-semibold text-slate-800 break-all">
+                  {nilIfBlank(invoice.shopSnapshot.ifscCode)}
+                </strong>
+                <span className="text-slate-500">Branch</span>
+                <strong className="font-semibold text-slate-800 break-words">
+                  {nilIfBlank(invoice.shopSnapshot.branch)}
+                </strong>
+                <span className="text-slate-500">UPI ID</span>
+                <strong className="font-semibold text-slate-800 break-all">
+                  {nilIfBlank(invoice.shopSnapshot.upiId)}
+                </strong>
               </div>
             </div>
 
@@ -707,7 +749,7 @@ export const PrintOverlays: React.FC = () => {
                   <QrCodeSvg
                     value={digitalQrUrl}
                     size={paperSize === 'A5' ? 78 : 96}
-                    label="Scan to Save Your Bill Digitally"
+                    label="Digital Bill"
                     sublabel="Instant PDF"
                   />
                 )}
@@ -715,18 +757,21 @@ export const PrintOverlays: React.FC = () => {
                 <QrCodeSvg
                   value={upiQrUri}
                   size={72}
-                  label="Scan to Pay (UPI)"
+                  label="Scan to Pay"
                   sublabel={invoice.shopSnapshot.upiId}
                 />
               ) : (
                 <UpiScanBox upiId={invoice.shopSnapshot.upiId} qrDataUrl={db.settings.upiQrDataUrl} />
               )}
               {contactQrData && (
-                <QrCodeSvg value={contactQrData} size={66} label="Save Our Contact" />
+                <QrCodeSvg value={contactQrData} size={66} label="Save Contact" />
               )}
             </div>
 
-            <div className="col-span-5">
+            <div className="col-span-5 flex flex-col">
+              <div className="mb-1 text-[8.5px] font-bold uppercase tracking-[0.14em] text-[#0c3b4e]/75 leading-tight">
+                Invoice Summary
+              </div>
               <div className="rounded-xl border border-slate-200 shadow-[0_2px_10px_rgba(12,59,78,0.07)] overflow-hidden bg-white">
               <table className="w-full border-collapse text-[10px]">
                 <tbody>
@@ -877,9 +922,14 @@ export const PrintOverlays: React.FC = () => {
             <div className="text-right text-slate-500 font-medium">Original Customer Copy</div>
           </div>
 
-          {/* Showroom Header flanked by Crest & BIS Hallmark */}
+          {/* Showroom Header flanked by Deity Artwork & BIS Hallmark */}
           <div className="flex items-center justify-between gap-4 px-6 py-4 border-b border-slate-200">
-            <ShopBrandMark logoDataUrl={db.settings.logoDataUrl} />
+            <div className="flex items-center gap-2 shrink-0">
+              <DeityBrandMark />
+              {db.settings.logoDataUrl && (
+                <ShopBrandMark logoDataUrl={db.settings.logoDataUrl} className="w-10 h-10 rounded-xl" />
+              )}
+            </div>
             <div className="text-center flex-1 space-y-0.5">
               <h1 className="text-[24px] font-bold tracking-wide text-[#0c3b4e] leading-tight">
                 {nilIfBlank(db.settings.shopName)}
@@ -899,7 +949,9 @@ export const PrintOverlays: React.FC = () => {
                 </strong>
               </p>
             </div>
-            <BisHallmarkLogo className="w-16 h-14" showLabel={false} />
+            <div className="flex items-center justify-end shrink-0">
+              <BisHallmarkLogo className="w-16 h-14" showLabel={false} />
+            </div>
           </div>
 
           {/* Received From | Receipt Details */}
@@ -1232,7 +1284,7 @@ export const PrintOverlays: React.FC = () => {
                       transactionNote: receipt.receiptNumber,
                     })}
                     size={68}
-                    label="Scan to Pay (UPI)"
+                    label="Scan to Pay"
                     sublabel={db.settings.upiId}
                   />
                 )}

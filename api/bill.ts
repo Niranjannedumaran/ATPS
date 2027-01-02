@@ -515,27 +515,17 @@ export function buildPdfBuffer(
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(5.7);
     doc.setTextColor(100, 116, 139);
-    const subParts = [
-      ...(it.customerItemRef ? [`Ref:${it.customerItemRef}`] : []),
-      `HUID:${nilIfBlank(it.huid)}`,
-      `Qty:${qtyDisplay(it.quantity)}`,
-      `Wast:${Math.round(it.computed?.wastage ?? 0)}`,
-      `Lab:${Math.round(it.computed?.labour ?? 0)}`,
-    ];
-    if ((it.computed?.stoneCharges ?? 0) > 0) {
-      subParts.push(`Stone:${Math.round(it.computed?.stoneCharges ?? 0)}`);
-    }
-    if ((it.computed?.otherCharges ?? 0) > 0) {
-      subParts.push(`Other:${Math.round(it.computed?.otherCharges ?? 0)}`);
-    }
-    if ((it.computed?.wastageWeight ?? 0) > 0) {
-      subParts.push(`Wt:${Number(it.computed?.wastageWeight ?? 0).toFixed(3)}g`);
-      subParts.push(`Billable:${Number(it.computed?.billableWeight ?? 0).toFixed(3)}g`);
+    const subParts: string[] = [];
+    if (it.customerItemRef) subParts.push(`Ref:${it.customerItemRef}`);
+    if (it.huid && it.huid.trim()) subParts.push(`HUID:${it.huid.trim()}`);
+    if (typeof it.quantity === 'number' && it.quantity > 0) {
+      subParts.push(`Qty:${qtyDisplay(it.quantity)}`);
     }
     if ((it.discount ?? 0) > 0) subParts.push(`Disc:${Math.round(it.discount ?? 0)}`);
     if (it.useManualOverride) subParts.push('Override');
-    const subLine = subParts.join('  ');
-    doc.text(truncateToWidth(doc, subLine, 41), col(1) + 1.4, y + 8.1);
+    if (subParts.length > 0) {
+      doc.text(truncateToWidth(doc, subParts.join('  '), 41), col(1) + 1.4, y + 8.1);
+    }
 
     doc.setFontSize(6.8);
     doc.setTextColor(15, 23, 42);

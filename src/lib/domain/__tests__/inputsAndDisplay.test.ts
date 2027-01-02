@@ -240,7 +240,10 @@ describe('Invoice PDF generation', () => {
     expect(header).toBe('%PDF-');
     expect(bytes.length).toBeGreaterThan(1000);
     expect(output).toContain('Nil');
-    expect(output).toContain('HUID:Nil');
-    expect(output).toContain('Qty:Nil');
+    // Printed item detail lines must not show empty HUID/Qty placeholders or raw
+    // wastage/labour mode values on the customer invoice.
+    expect(output).not.toContain('HUID:Nil');
+    expect(output).not.toContain('Qty:Nil');
+    expect(output).not.toContain('Wast:');
   });
 });

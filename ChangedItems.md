@@ -1,5 +1,19 @@
 # ChangedItems.md — R.JewelleryShopCRM (APTS Jewellers)
 
+## Receipt/Invoice Print Cleanup, Alignment & Deity Artwork (2027-01-02)
+
+- **Removed item-row clutter from the printed invoice/receipt output**: no more `HUID: Nil`, `Qty: Nil`, `Wastage(weight_grams): ₹...`, `Labour(...)`, `Wastage Wt` or `Billable Wt` sub-rows. Item metadata now shows only meaningful non-empty values (`Ref`, real `HUID`, `Qty > 0`, `Disc > 0`, `Override Adj`). Mirrored in `src/lib/domain/pdfInvoice.ts` and `api/bill.ts`.
+- **Aligned the printed GST invoice bottom section**: Bank Details, QR column and Invoice Summary now share the same uppercase section label, top baseline and card styling; label/value rows inside Bank Details use a fixed label column; QR labels shortened to single-line titles (`Digital Bill`, `Scan to Pay`, `Save Contact`) so the QR block no longer starts lower than the bank/totals columns. Declaration, authorised signatory and footer remain the final blocks of the sheet.
+- **Added the requested deity artwork on the left side of the print header** for both the GST Tax Invoice and Payment Receipt (`public/deity-logo.jpeg`, resized to 400 px wide), with the existing uploaded shop logo optionally shown beside it if configured.
+- **Preserved one-page behaviour**: print items use the same compact layout; a print-only page break keeps up to 3 items on page 1 and flows >3 items to page 2 with the repeated table header. Verified 4-item invoice renders cleanly as 2 pages and 3-item as 1 page; no horizontal overflow and the bottom sections stay last.
+
+### Files modified
+- `src/components/print/PrintModal.tsx`, `src/components/qr/QrCodeSvg.tsx`, `src/lib/domain/pdfInvoice.ts`, `api/bill.ts`
+- `public/deity-logo.jpeg` (new)
+- `ChangedItems.md`
+
+---
+
 ## One-Page Print Layout for Invoices up to 3 Items (2027-01-01)
 
 - Tightened printed invoice spacing in `src/components/print/PrintModal.tsx` with print-only padding/overflow overrides (header, customer block, item table wrapper, weight summary, amount in words, bank/totals section, declaration and footer).

@@ -263,19 +263,17 @@ export function buildInvoicePdfDoc(invoice: Invoice, settings: ShopSettings): js
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(5.9);
     doc.setTextColor(100, 116, 139);
-    const subParts = [
-      ...(it.customerItemRef ? [`Ref:${it.customerItemRef}`] : []),
-      `HUID:${nilIfBlank(it.huid)}`,
-      `Qty:${qtyDisplay(it.quantity)}`,
-      `Wast:${Math.round(it.computed.wastage)}`,
-      `Lab:${Math.round(it.computed.labour)}`,
-    ];
-    if (it.computed.wastageWeight > 0) {
-      subParts.push(`Wt:${it.computed.wastageWeight.toFixed(3)}g`);
+    const subParts: string[] = [];
+    if (it.customerItemRef) subParts.push(`Ref:${it.customerItemRef}`);
+    if (it.huid && it.huid.trim()) subParts.push(`HUID:${it.huid.trim()}`);
+    if (typeof it.quantity === 'number' && it.quantity > 0) {
+      subParts.push(`Qty:${qtyDisplay(it.quantity)}`);
     }
     if (it.discount > 0) subParts.push(`Disc:${Math.round(it.discount)}`);
-    if (it.useManualOverride) subParts.push(`Override`);
-    doc.text(truncateToWidth(doc, subParts.join(' '), 41), col(1) + 1.4, y + 8.1);
+    if (it.useManualOverride) subParts.push('Override');
+    if (subParts.length > 0) {
+      doc.text(truncateToWidth(doc, subParts.join('  '), 41), col(1) + 1.4, y + 8.1);
+    }
 
     doc.setFontSize(6.9);
     doc.setTextColor(15, 23, 42);

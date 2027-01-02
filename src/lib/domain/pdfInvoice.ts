@@ -269,6 +269,13 @@ export function buildInvoicePdfDoc(invoice: Invoice, settings: ShopSettings): js
     if (typeof it.quantity === 'number' && it.quantity > 0) {
       subParts.push(`Qty:${qtyDisplay(it.quantity)}`);
     }
+    if (it.computed.wastageWeight > 0) {
+      subParts.push(
+        `Wastage Wt:${it.computed.wastageWeight.toFixed(3)}g`,
+        `Billable Wt:${it.computed.billableWeight.toFixed(3)}g`
+      );
+    }
+    subParts.push(`Labour(${it.labourMode}):${Math.round(it.computed.labour)}`);
     if (it.discount > 0) subParts.push(`Disc:${Math.round(it.discount)}`);
     if (it.useManualOverride) subParts.push('Override');
     if (subParts.length > 0) {

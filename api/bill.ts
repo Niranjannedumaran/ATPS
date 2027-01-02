@@ -521,6 +521,13 @@ export function buildPdfBuffer(
     if (typeof it.quantity === 'number' && it.quantity > 0) {
       subParts.push(`Qty:${qtyDisplay(it.quantity)}`);
     }
+    if ((it.computed?.wastageWeight ?? 0) > 0) {
+      subParts.push(
+        `Wastage Wt:${Number(it.computed?.wastageWeight ?? 0).toFixed(3)}g`,
+        `Billable Wt:${Number(it.computed?.billableWeight ?? 0).toFixed(3)}g`
+      );
+    }
+    subParts.push(`Labour(${it.labourMode ?? 'flat'}):${Math.round(it.computed?.labour ?? 0)}`);
     if ((it.discount ?? 0) > 0) subParts.push(`Disc:${Math.round(it.discount ?? 0)}`);
     if (it.useManualOverride) subParts.push('Override');
     if (subParts.length > 0) {

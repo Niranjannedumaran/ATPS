@@ -168,35 +168,27 @@ html.dark {
     background: #ffffff !important;
   }
 
+  /* Lock the printed sheet to the exact same 210mm design width shown in the
+     on-screen preview, then scale it uniformly to fit inside the 6mm @page
+     margin (198mm printable width). With width:100% + zoom the browser
+     re-flowed the sheet at a wider layout width in print, which changed column
+     widths, wrapping and alignment compared to the preview. */
   .print-sheet {
     box-shadow: none !important;
-    border: none !important;
+    border: 1px solid transparent !important;
     border-radius: 0 !important;
     margin: 0 auto !important;
-    width: 100% !important;
+    width: 210mm !important;
     max-width: none !important;
     background: #ffffff !important;
     color: #111827 !important;
     overflow: visible !important;
-    zoom: 0.9;
+    zoom: 0.942857;
   }
 
-  /* Compact table rows and a slightly smaller fit so invoices with up to
-     3 items (including declaration and signature) fit on a single A4 page.
-     Longer item lists still flow to the next page naturally. */
-  .print-sheet.print-invoice-sheet {
-    zoom: 0.88;
-  }
-
-  .print-invoice-sheet table td,
-  .print-invoice-sheet table th {
-    padding-top: 2px !important;
-    padding-bottom: 2px !important;
-  }
-
-  .print-invoice-sheet thead th {
-    padding-top: 4px !important;
-    padding-bottom: 4px !important;
+  .print-sheet[data-paper-size='A5'] {
+    width: 148mm !important;
+    zoom: 1;
   }
 
   /* Never force the whole (possibly multi-page) sheet onto one page; only

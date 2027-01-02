@@ -1,5 +1,18 @@
 # ChangedItems.md — R.JewelleryShopCRM (APTS Jewellers)
 
+## QR Bill PDF: Larger Table Text, Header Images & Shop Name (2027-01-02)
+
+- **Improved readability of the QR-scanned PDF**:
+  - Slightly enlarged the **shop name** (18pt → 20pt), the **Murugan deity artwork** (14.4×17.3mm → 16.2×19.5mm) and the **BIS hallmark logo** (15.5×13.5mm → 17.5×15.2mm).
+  - Increased table typography: header labels 5.5pt → 6.2pt, item title 7.2pt → 7.8pt, item detail lines 5.5pt → 6pt, data columns 6.8pt → 7.4pt, and TOTAL row 6.7pt → 7.2pt, with matching row heights so nothing overlaps.
+  - Kept the PURITY column slightly tighter so `22K / 916` doesn't truncate at the larger size.
+  - Verified 3-item (`INV/APTS-02/002`) and 4-item (`INV/APTS-04/002`) PDFs still render as **1 page A4** (~197 KB).
+
+### Files modified
+- `api/bill.ts`, `ChangedItems.md`
+
+---
+
 ## QR Digital Bill PDF Matches Print Preview (2027-01-02)
 
 - **QR-scanned invoice PDF now mirrors the on-screen print preview**:

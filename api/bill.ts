@@ -425,23 +425,23 @@ export function buildPdfBuffer(
   y += 8.8;
   if (deityDataUrl) {
     try {
-      doc.addImage(deityDataUrl, 'JPEG', margin, 19.8, 14.4, 17.3);
+      doc.addImage(deityDataUrl, 'JPEG', margin, 18.9, 16.2, 19.5);
       doc.setDrawColor(197, 160, 89);
       doc.setLineWidth(0.25);
-      doc.roundedRect(margin, 19.8, 14.4, 17.3, 1.2, 1.2);
+      doc.roundedRect(margin, 18.9, 16.2, 19.5, 1.3, 1.3);
     } catch {
       // Skip artwork only if decoding fails
     }
   }
   if (hallmarkDataUrl) {
     try {
-      doc.addImage(hallmarkDataUrl, 'JPEG', rightEdge - 15.5, 21.8, 15.5, 13.5);
+      doc.addImage(hallmarkDataUrl, 'JPEG', rightEdge - 17.5, 20.9, 17.5, 15.2);
     } catch {
       // Skip image only if decoding fails
     }
   }
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(18);
+  doc.setFontSize(20);
   doc.setTextColor(12, 59, 78);
   doc.text(nilIfBlank(shopName), pageW / 2, y, { align: 'center' });
 
@@ -583,11 +583,11 @@ export function buildPdfBuffer(
 
   const drawTableHeader = () => {
     doc.setFillColor(12, 59, 78);
-    doc.rect(margin, y, contentW, 10.2, 'F');
+    doc.rect(margin, y, contentW, 11.2, 'F');
     doc.setFillColor(197, 160, 89);
-    doc.rect(margin, y + 10.2, contentW, 0.5, 'F');
+    doc.rect(margin, y + 11.2, contentW, 0.5, 'F');
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(6.1);
+    doc.setFontSize(6.2);
     doc.setTextColor(255, 255, 255);
     const headers: Array<[string, string, 'left' | 'center' | 'right']> = [
       ['#', '', 'center'],
@@ -612,22 +612,22 @@ export function buildPdfBuffer(
           ? col(i + 1) - 1.4
           : (col(i) + col(i + 1)) / 2;
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(5.5);
+      doc.setFontSize(6.2);
       doc.setTextColor(255, 255, 255);
       const isLong = label === 'NAME OF PRODUCT / DESCRIPTION';
       const mainLabel = isLong ? 'Name of Product /' : label;
-      doc.text(mainLabel, x, y + (isLong ? 4 : sub ? 4 : 5.8), { align });
+      doc.text(mainLabel, x, y + (isLong ? 4.3 : sub ? 4.7 : 6.4), { align });
       if (isLong) {
-        doc.text('Description', x, y + 6.7, { align });
+        doc.text('Description', x, y + 7.2, { align });
       }
       if (sub) {
         doc.setFont('helvetica', 'normal');
-        doc.setFontSize(4.8);
+        doc.setFontSize(5.4);
         doc.setTextColor(203, 213, 225);
-        doc.text(sub, x, y + 7.7, { align });
+        doc.text(sub, x, y + 8.6, { align });
       }
     });
-    y += 10.9;
+    y += 11.9;
   };
 
   drawTableHeader();
@@ -659,7 +659,7 @@ export function buildPdfBuffer(
         `Override Adj: Rs. ${Math.round(Number(it.computed?.overrideAdjustment ?? 0)).toLocaleString('en-IN')}`
       );
     }
-    const rowH = Math.max(10.8, 7 + detailLines.length * 2.35);
+    const rowH = Math.max(11.4, 7.6 + detailLines.length * 2.45);
     if (y + rowH > 250) {
       doc.addPage();
       y = 16;
@@ -668,42 +668,45 @@ export function buildPdfBuffer(
     doc.setDrawColor(226, 232, 240);
     doc.setLineWidth(0.2);
     doc.line(margin, y + rowH, rightEdge, y + rowH);
-    doc.setFontSize(7.2);
+    doc.setFontSize(7.4);
     doc.setTextColor(15, 23, 42);
 
-    doc.text(String(idx + 1), (col(0) + col(1)) / 2, y + 4.2, { align: 'center' });
+    doc.text(String(idx + 1), (col(0) + col(1)) / 2, y + 4.4, { align: 'center' });
     doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.8);
     const itemTitle = `${nilIfBlank(it.description)}${
       it.metalType ? `  [${String(it.metalType).toUpperCase()}]` : ''
     }`;
-    doc.text(truncateToWidth(doc, itemTitle, 41), col(1) + 1.4, y + 4.1);
+    doc.text(truncateToWidth(doc, itemTitle, 41), col(1) + 1.4, y + 4.4);
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(5.5);
+    doc.setFontSize(6);
     doc.setTextColor(100, 116, 139);
     detailLines.forEach((line, lineIdx) => {
-      doc.text(truncateToWidth(doc, line, 41), col(1) + 1.4, y + 6.7 + lineIdx * 2.35);
+      doc.text(truncateToWidth(doc, line, 41), col(1) + 1.4, y + 7.5 + lineIdx * 2.45);
     });
 
-    doc.setFontSize(6.8);
+    doc.setFontSize(7.4);
     doc.setTextColor(15, 23, 42);
-    doc.text(truncateToWidth(doc, nilIfBlank(it.hsnCode), 9.5), (col(2) + col(3)) / 2, y + 4.6, {
+    doc.text(truncateToWidth(doc, nilIfBlank(it.hsnCode), 9.5), (col(2) + col(3)) / 2, y + 4.9, {
       align: 'center',
     });
-    doc.text(truncateToWidth(doc, nilIfBlank(it.quality), 11), (col(3) + col(4)) / 2, y + 4.6, {
+    doc.setFontSize(6.7);
+    doc.text(truncateToWidth(doc, nilIfBlank(it.quality), 11.5), (col(3) + col(4)) / 2, y + 4.9, {
       align: 'center',
     });
-    doc.text(Number(it.grossWeight ?? 0).toFixed(3), col(5) - 1.2, y + 4.6, { align: 'right' });
-    doc.text(Number(it.stoneWeight ?? 0).toFixed(3), col(6) - 1.2, y + 4.6, { align: 'right' });
+    doc.setFontSize(7.4);
+    doc.text(Number(it.grossWeight ?? 0).toFixed(3), col(5) - 1.2, y + 4.9, { align: 'right' });
+    doc.text(Number(it.stoneWeight ?? 0).toFixed(3), col(6) - 1.2, y + 4.9, { align: 'right' });
     doc.text(
       Number(it.computed?.netWeight ?? 0).toFixed(3),
       col(7) - 1.2,
-      y + 4.6,
+      y + 4.9,
       { align: 'right' }
     );
     doc.text(
       Number(it.ratePerGram ?? 0) > 0 ? Number(it.ratePerGram).toFixed(0) : NIL,
       col(8) - 1.2,
-      y + 4.6,
+      y + 4.9,
       { align: 'right' }
     );
     const making =
@@ -711,17 +714,17 @@ export function buildPdfBuffer(
       Number(it.computed?.labour ?? 0) +
       Number(it.computed?.stoneCharges ?? 0) +
       Number(it.computed?.otherCharges ?? 0);
-    doc.text(making.toFixed(0), col(9) - 1.2, y + 4.6, { align: 'right' });
-    doc.text(Number(it.computed?.taxableValue ?? 0).toFixed(2), col(10) - 1.2, y + 4.6, {
+    doc.text(making.toFixed(0), col(9) - 1.2, y + 4.9, { align: 'right' });
+    doc.text(Number(it.computed?.taxableValue ?? 0).toFixed(2), col(10) - 1.2, y + 4.9, {
       align: 'right',
     });
-    doc.text(`${it.gstRatePercent ?? 0}%`, (col(10) + col(11)) / 2, y + 4.6, { align: 'center' });
-    doc.text(Number(it.computed?.totalTax ?? 0).toFixed(2), col(12) - 1.2, y + 4.6, {
+    doc.text(`${it.gstRatePercent ?? 0}%`, (col(10) + col(11)) / 2, y + 4.9, { align: 'center' });
+    doc.text(Number(it.computed?.totalTax ?? 0).toFixed(2), col(12) - 1.2, y + 4.9, {
       align: 'right',
     });
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(12, 59, 78);
-    doc.text(Number(it.computed?.lineTotal ?? 0).toFixed(2), col(13) - 1.2, y + 4.6, {
+    doc.text(Number(it.computed?.lineTotal ?? 0).toFixed(2), col(13) - 1.2, y + 4.9, {
       align: 'right',
     });
     doc.setFont('helvetica', 'normal');
@@ -744,33 +747,33 @@ export function buildPdfBuffer(
     drawTableHeader();
   }
   doc.setFillColor(248, 250, 252);
-  doc.rect(margin, y, contentW, 7, 'F');
+  doc.rect(margin, y, contentW, 7.6, 'F');
   doc.setDrawColor(203, 213, 225);
   doc.setLineWidth(0.25);
   doc.line(margin, y, rightEdge, y);
-  doc.line(margin, y + 7, rightEdge, y + 7);
+  doc.line(margin, y + 7.6, rightEdge, y + 7.6);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(6.7);
+  doc.setFontSize(7.2);
   doc.setTextColor(15, 23, 42);
-  doc.text('TOTAL', col(4) - 1.4, y + 4.5, { align: 'right' });
-  doc.text(Number(invoice.totalGrossWeight ?? 0).toFixed(3), col(5) - 1.2, y + 4.5, {
+  doc.text('TOTAL', col(4) - 1.4, y + 4.9, { align: 'right' });
+  doc.text(Number(invoice.totalGrossWeight ?? 0).toFixed(3), col(5) - 1.2, y + 4.9, {
     align: 'right',
   });
-  doc.text(Number(invoice.totalStoneWeight ?? 0).toFixed(3), col(6) - 1.2, y + 4.5, {
+  doc.text(Number(invoice.totalStoneWeight ?? 0).toFixed(3), col(6) - 1.2, y + 4.9, {
     align: 'right',
   });
-  doc.text(Number(invoice.totalNetWeight ?? 0).toFixed(3), col(7) - 1.2, y + 4.5, {
+  doc.text(Number(invoice.totalNetWeight ?? 0).toFixed(3), col(7) - 1.2, y + 4.9, {
     align: 'right',
   });
-  doc.text(Number(invoice.taxableSubtotal ?? 0).toFixed(2), col(10) - 1.2, y + 4.5, {
+  doc.text(Number(invoice.taxableSubtotal ?? 0).toFixed(2), col(10) - 1.2, y + 4.9, {
     align: 'right',
   });
-  doc.text(Number(invoice.totalTax ?? 0).toFixed(2), col(12) - 1.2, y + 4.5, { align: 'right' });
+  doc.text(Number(invoice.totalTax ?? 0).toFixed(2), col(12) - 1.2, y + 4.9, { align: 'right' });
   doc.setTextColor(12, 59, 78);
-  doc.text(Number(invoice.grandTotal ?? 0).toFixed(2), col(13) - 1.2, y + 4.5, {
+  doc.text(Number(invoice.grandTotal ?? 0).toFixed(2), col(13) - 1.2, y + 4.9, {
     align: 'right',
   });
-  y += 10;
+  y += 10.6;
 
   // Weight summary band
   const weightSubtotals = invoice.metalWeightSubtotals ?? [];

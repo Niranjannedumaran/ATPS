@@ -357,13 +357,13 @@ export const PrintOverlays: React.FC = () => {
         </div>
       </div>
 
-      {/* Clear warning if printing QR from localhost without a public URL */}
+      {/* Info notice when printing QR from localhost without a public URL */}
       {invoice &&
         !db.settings.publicPortalUrl?.trim() &&
         typeof window !== 'undefined' &&
         (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') && (
-          <div className="no-print shrink-0 w-full max-w-[210mm] mx-auto mb-3 rounded-lg border border-warning/40 bg-warning-soft px-4 py-2 text-xs text-warning">
-            <strong>Phone QR Notice:</strong> You are on <code>localhost</code>, which phones cannot reach. Print from your <strong>Vercel URL</strong> (<code>https://...vercel.app</code>) or set <strong>Settings → Public Portal / LAN URL</strong> so phones open the bill immediately.
+          <div className="no-print shrink-0 w-full max-w-[210mm] mx-auto mb-3 rounded-lg border border-info/40 bg-info-soft px-4 py-2 text-xs text-info">
+            <strong>Phone QR Notice:</strong> You are on <code>localhost</code>, so the printed QR uses the public deployment URL (<code>https://atps-kappa.vercel.app</code>) and works on phones. To use a custom or LAN domain, set <strong>Settings → Public Portal / LAN URL</strong>.
           </div>
         )}
 

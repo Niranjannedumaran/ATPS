@@ -360,7 +360,7 @@ export function buildPdfBuffer(
   doc.addFileToVFS('BastligaOne-Regular.ttf', BASTLIGA_ONE_TTF_BASE64);
   doc.addFont('BastligaOne-Regular.ttf', 'BastligaOne', 'normal');
   const pageW = 210;
-  const margin = 12;
+  const margin = 8;
   const contentW = pageW - margin * 2;
   const rightEdge = pageW - margin;
   let y = 14;
@@ -425,30 +425,30 @@ export function buildPdfBuffer(
   y += 8.8;
   if (deityDataUrl) {
     try {
-      doc.addImage(deityDataUrl, 'JPEG', margin, 18.9, 16.2, 19.5);
+      doc.addImage(deityDataUrl, 'JPEG', margin, 18.9, 18.5, 22.0);
       doc.setDrawColor(197, 160, 89);
       doc.setLineWidth(0.25);
-      doc.roundedRect(margin, 18.9, 16.2, 19.5, 1.3, 1.3);
+      doc.roundedRect(margin, 18.9, 18.5, 22.0, 1.4, 1.4);
     } catch {
       // Skip artwork only if decoding fails
     }
   }
   if (hallmarkDataUrl) {
     try {
-      doc.addImage(hallmarkDataUrl, 'JPEG', rightEdge - 17.5, 20.9, 17.5, 15.2);
+      doc.addImage(hallmarkDataUrl, 'JPEG', rightEdge - 19.5, 20.0, 19.5, 17.0);
     } catch {
       // Skip image only if decoding fails
     }
   }
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(21);
+  doc.setFontSize(24);
   doc.setTextColor(12, 59, 78);
   doc.text(nilIfBlank(shopName), pageW / 2, y, { align: 'center' });
 
-  y += 4.4;
+  y += 4.5;
   doc.setFontSize(7.6);
   doc.setTextColor(178, 138, 61);
-  doc.text('GOLD  •  SILVER  •  DIAMOND', pageW / 2, y, { align: 'center' });
+  doc.text('GOLD  •  SILVER  •  DIAMOND  •  PLATINUM', pageW / 2, y, { align: 'center' });
 
   y += 4.1;
   doc.setFont('helvetica', 'normal');
@@ -578,7 +578,7 @@ export function buildPdfBuffer(
   y = Math.max(y + 2, rowTop + 3.2);
 
   // Table column boundaries (13 columns across 186mm)
-  const bounds = [12, 17, 61, 72, 84, 95, 106, 118, 130, 143, 157, 166, 180, 198];
+  const bounds = [8, 13, 59, 70.5, 83, 94.5, 106, 118.5, 131, 144.5, 159, 168.5, 183, 202];
   const col = (i: number) => bounds[i];
 
   const drawTableHeader = () => {
@@ -677,12 +677,12 @@ export function buildPdfBuffer(
     const itemTitle = `${nilIfBlank(it.description)}${
       it.metalType ? `  [${String(it.metalType).toUpperCase()}]` : ''
     }`;
-    doc.text(truncateToWidth(doc, itemTitle, 41), col(1) + 1.4, y + 4.7);
+    doc.text(truncateToWidth(doc, itemTitle, 43), col(1) + 1.4, y + 4.7);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(6.5);
     doc.setTextColor(100, 116, 139);
     detailLines.forEach((line, lineIdx) => {
-      doc.text(truncateToWidth(doc, line, 41), col(1) + 1.4, y + 7.9 + lineIdx * 2.7);
+      doc.text(truncateToWidth(doc, line, 43), col(1) + 1.4, y + 7.9 + lineIdx * 2.7);
     });
 
     doc.setFontSize(7.9);
@@ -691,7 +691,7 @@ export function buildPdfBuffer(
       align: 'center',
     });
     doc.setFontSize(7.0);
-    doc.text(truncateToWidth(doc, nilIfBlank(it.quality), 11.5), (col(3) + col(4)) / 2, y + 5.2, {
+    doc.text(truncateToWidth(doc, nilIfBlank(it.quality), 11.8), (col(3) + col(4)) / 2, y + 5.2, {
       align: 'center',
     });
     doc.setFontSize(7.9);

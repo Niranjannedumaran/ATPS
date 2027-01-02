@@ -85,14 +85,14 @@ export function buildInvoicePdfDoc(invoice: Invoice, settings: ShopSettings): js
   // Showroom header
   y += 9;
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(18);
+  doc.setFontSize(20);
   doc.setTextColor(12, 59, 78);
   doc.text(nilIfBlank(invoice.shopSnapshot.shopName), pageW / 2, y, { align: 'center' });
 
   y += 4.5;
   doc.setFontSize(7.2);
   doc.setTextColor(178, 138, 61);
-  doc.text('GOLD  •  SILVER  •  DIAMOND', pageW / 2, y, { align: 'center' });
+  doc.text('GOLD  •  SILVER  •  DIAMOND  •  PLATINUM', pageW / 2, y, { align: 'center' });
 
   y += 4;
   doc.setFont('helvetica', 'normal');

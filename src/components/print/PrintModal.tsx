@@ -61,7 +61,7 @@ const ShopBrandMark: React.FC<{ logoDataUrl?: string; className?: string }> = ({
 /** Requested devotional artwork shown on the left side of every printed invoice/receipt. */
 const DeityBrandMark: React.FC<{ className?: string }> = ({ className }) => (
   <div
-    className={`w-[52px] h-[62px] rounded-xl border border-[#c5a059]/60 bg-transparent overflow-hidden shrink-0 shadow-sm ${className ?? ''}`}
+    className={`w-[60px] h-[72px] rounded-xl border border-[#c5a059]/60 bg-transparent overflow-hidden shrink-0 shadow-sm ${className ?? ''}`}
   >
     <img
       src="/deity-logo.webp"
@@ -379,7 +379,7 @@ export const PrintOverlays: React.FC = () => {
           <div className="h-1.5 bg-gradient-to-r from-[#0c3b4e] via-[#155873] to-[#c5a059]" />
 
           {/* Top micro bar: GSTIN | Document Title | Copy Label */}
-          <div className="grid grid-cols-3 items-center gap-2 px-6 py-1.5 border-b border-slate-200 text-[10px]">
+          <div className="grid grid-cols-3 items-center gap-2 px-4 py-1.5 border-b border-slate-200 text-[10px]">
             <div className="text-slate-500">
               GSTIN: <span className="font-semibold text-slate-900">{nilIfBlank(invoice.shopSnapshot.gstin)}</span>
             </div>
@@ -391,7 +391,7 @@ export const PrintOverlays: React.FC = () => {
           </div>
 
           {/* Showroom Header flanked by Deity Artwork & BIS Hallmark */}
-          <div className="flex items-center justify-between gap-4 px-6 py-2 border-b border-slate-200">
+          <div className="flex items-center justify-between gap-4 px-4 py-2 border-b border-slate-200">
             <div className="flex items-center gap-2 shrink-0">
               <DeityBrandMark />
               {db.settings.logoDataUrl && (
@@ -399,11 +399,11 @@ export const PrintOverlays: React.FC = () => {
               )}
             </div>
             <div className="text-center flex-1 space-y-0.5">
-              <h1 className="text-[24px] font-bold tracking-wide text-[#0c3b4e] leading-tight">
+              <h1 className="text-[27px] font-bold tracking-wide text-[#0c3b4e] leading-tight">
                 {nilIfBlank(invoice.shopSnapshot.shopName)}
               </h1>
               <div className="text-[9px] font-bold tracking-[0.26em] uppercase text-[#b28a3d]">
-                Gold • Silver • Diamond
+                Gold • Silver • Diamond • Platinum
               </div>
               <p className="text-[10.5px] text-slate-600 pt-0.5">{nilIfBlank(invoice.shopSnapshot.address)}</p>
               <p className="text-[10px] text-slate-500">
@@ -412,7 +412,7 @@ export const PrintOverlays: React.FC = () => {
               </p>
             </div>
             <div className="flex flex-col items-end shrink-0">
-              <BisHallmarkLogo className="w-14 h-12" showLabel={false} />
+              <BisHallmarkLogo className="w-16 h-14" showLabel={false} />
             </div>
           </div>
 
@@ -510,7 +510,7 @@ export const PrintOverlays: React.FC = () => {
           </div>
 
           {/* Clean Jewellery Item Table */}
-          <div className="px-6 pt-2 pb-1.5">
+          <div className="px-4 pt-2 pb-1.5">
             <div className="rounded-lg border border-slate-200 overflow-hidden">
               <table className="w-full border-collapse text-[10.5px]">
                 <thead>
@@ -709,7 +709,7 @@ export const PrintOverlays: React.FC = () => {
 
           {/* Metal-Wise Weight Subtotals */}
           {invoice.metalWeightSubtotals && invoice.metalWeightSubtotals.length > 0 && (
-            <div className="flex flex-wrap gap-x-5 gap-y-1 mx-6 mb-1.5 rounded-lg bg-slate-50 border border-slate-200 px-3 py-0.5 text-[10px] tabular-nums">
+            <div className="flex flex-wrap gap-x-5 gap-y-1 mx-4 mb-1.5 rounded-lg bg-slate-50 border border-slate-200 px-3 py-0.5 text-[10px] tabular-nums">
               <span className="font-bold uppercase tracking-wider text-slate-500">
                 Weight Summary:
               </span>
@@ -731,7 +731,7 @@ export const PrintOverlays: React.FC = () => {
           )}
 
           {/* Amount in Words */}
-          <div className="mx-6 mb-1.5 rounded-lg border border-[#c5a059]/35 bg-[#fbf7ef] px-3.5 py-1.5 text-[11px]">
+          <div className="mx-4 mb-1.5 rounded-lg border border-[#c5a059]/35 bg-[#fbf7ef] px-3.5 py-1.5 text-[11px]">
             <span className="text-[9.5px] font-bold uppercase tracking-wider text-[#8c6b2f]">
               Amount in Words:{' '}
             </span>
@@ -739,7 +739,7 @@ export const PrintOverlays: React.FC = () => {
           </div>
 
           {/* Bottom Split: Bank Details | Scan to Pay | Totals Box */}
-          <div className="print-break-avoid grid grid-cols-12 gap-4 px-6 py-2 border-t border-slate-200 items-start">
+          <div className="print-break-avoid grid grid-cols-12 gap-4 px-4 py-2 border-t border-slate-200 items-start">
             <div className="col-span-4 flex flex-col text-[10.5px] text-slate-700">
               <div className="mb-1 text-[9.5px] font-bold uppercase tracking-[0.14em] text-[#0c3b4e]/75 leading-tight">
                 Bank Details
@@ -893,7 +893,7 @@ export const PrintOverlays: React.FC = () => {
           </div>
 
           {/* Declaration & Authorised Signatory ONLY (No Customer Signature on GST Invoice per Section 12) */}
-          <div className="print-break-avoid grid grid-cols-12 gap-4 mx-6 py-1.5 border-t border-slate-200 items-end">
+          <div className="print-break-avoid grid grid-cols-12 gap-4 mx-4 py-1.5 border-t border-slate-200 items-end">
             <div className="col-span-8 text-[10px] text-slate-600 leading-snug space-y-1">
               <div className="font-bold text-slate-900 text-[10.5px]">
                 Declaration &amp; Legal Terms (E. &amp; O.E.):
@@ -941,7 +941,7 @@ export const PrintOverlays: React.FC = () => {
           <div className="h-1.5 bg-gradient-to-r from-[#0c3b4e] via-[#155873] to-[#c5a059]" />
 
           {/* Top micro bar */}
-          <div className="grid grid-cols-3 items-center gap-2 px-6 py-1.5 border-b border-slate-200 text-[9.5px]">
+          <div className="grid grid-cols-3 items-center gap-2 px-4 py-1.5 border-b border-slate-200 text-[9.5px]">
             <div className="text-slate-500">
               GSTIN: <span className="font-semibold text-slate-900">{nilIfBlank(db.settings.gstin)}</span>
             </div>
@@ -953,7 +953,7 @@ export const PrintOverlays: React.FC = () => {
           </div>
 
           {/* Showroom Header flanked by Deity Artwork & BIS Hallmark */}
-          <div className="flex items-center justify-between gap-4 px-6 py-2 border-b border-slate-200">
+          <div className="flex items-center justify-between gap-4 px-4 py-2 border-b border-slate-200">
             <div className="flex items-center gap-2 shrink-0">
               <DeityBrandMark />
               {db.settings.logoDataUrl && (
@@ -961,11 +961,11 @@ export const PrintOverlays: React.FC = () => {
               )}
             </div>
             <div className="text-center flex-1 space-y-0.5">
-              <h1 className="text-[24px] font-bold tracking-wide text-[#0c3b4e] leading-tight">
+              <h1 className="text-[27px] font-bold tracking-wide text-[#0c3b4e] leading-tight">
                 {nilIfBlank(db.settings.shopName)}
               </h1>
               <div className="text-[8.5px] font-bold tracking-[0.26em] uppercase text-[#b28a3d]">
-                Gold • Silver • Diamond
+                Gold • Silver • Diamond • Platinum
               </div>
               <p className="text-[10px] text-slate-600 pt-0.5">
                 {joinOrNil([db.settings.address, db.settings.city, db.settings.pincode])}
@@ -1023,7 +1023,7 @@ export const PrintOverlays: React.FC = () => {
           </div>
 
           {/* Formal Amount Box + Indian Words */}
-          <div className="px-6 py-2 border-b border-slate-200 space-y-2">
+          <div className="px-4 py-2 border-b border-slate-200 space-y-2">
             <div className="relative overflow-hidden rounded-xl bg-gradient-to-r from-[#0a3344] via-[#11506a] to-[#0a3344] px-5 py-2 text-white shadow-[0_6px_18px_rgba(12,59,78,0.28)]">
               <div className="pointer-events-none absolute -right-8 -top-10 h-32 w-32 rounded-full bg-[#c5a059]/15" />
               <div className="pointer-events-none absolute -right-2 top-6 h-16 w-16 rounded-full border border-[#c5a059]/25" />
@@ -1342,7 +1342,7 @@ export const PrintOverlays: React.FC = () => {
           </div>
 
           {/* Generous Physical Signing Area */}
-          <div className="print-break-avoid px-6 pt-4 pb-2 grid grid-cols-3 gap-6 items-end text-[10px] border-t border-slate-100">
+          <div className="print-break-avoid px-4 pt-4 pb-2 grid grid-cols-3 gap-6 items-end text-[10px] border-t border-slate-100">
             <div className="text-center">
               <div className="border-t border-slate-400 pt-1.5 font-medium text-slate-600">
                 Customer Signature

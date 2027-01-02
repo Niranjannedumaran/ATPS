@@ -1,5 +1,19 @@
 # ChangedItems.md — R.JewelleryShopCRM (APTS Jewellers)
 
+## Printed Invoice Header Polish & Narrower Side Margins (2027-01-02)
+
+- **Bigger deity artwork, BIS hallmark and shop name**: increased the deity emblem, BIS hallmark logo and shop name size in the print preview and in the QR-generated PDF (plus the customer portal PDF) so the header is more prominent when printed.
+- **Platinum added to the tagline**: header tagline now reads **Gold • Silver • Diamond • Platinum** across print preview and PDFs.
+- **Less white space on both sides**: reduced left/right page margins — print preview section padding `px-6 → px-4` (and inline card margins `mx-6 → mx-4`), `@page` margin `6mm → 4mm` with print zoom adjusted (`0.942857 → 0.961905`) to keep the sheet's design width unchanged, and QR PDF side margin `12mm → 8mm` with table column bounds recalibrated to use the extra width.
+- Verified print preview screen vs print layout alignment and **1-page A4/Letter** output for 1-, 2- and 4-item invoices and receipts; QR PDFs for 2-item and 4-item invoices remain **1 page** with clean table columns and header artwork.
+
+### Files modified
+- `src/components/print/PrintModal.tsx`, `src/index.css`
+- `api/bill.ts`, `src/lib/domain/pdfInvoice.ts`
+- `ChangedItems.md`
+
+---
+
 ## Printed Invoice & QR Bill PDF: Text One Size Larger (2027-01-02)
 
 - **Browser print preview / Print button**: bumped invoice text sizes by one step for better print legibility — top labels, customer/consignee details, invoice details, item table headers and rows, item detail lines (Ref/HUID/wastage/labour), totals, weight summary, amount in words, bank details, summary box, declaration and footer. Shared QR labels and detail rows were enlarged as well.

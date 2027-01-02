@@ -142,7 +142,7 @@ html.dark {
 /* A4 Print Engine */
 @page {
   size: A4 portrait;
-  margin: 6mm;
+  margin: 4mm;
 }
 
 @media print {
@@ -177,8 +177,8 @@ html.dark {
   }
 
   /* Lock the printed sheet to the exact same 210mm design width shown in the
-     on-screen preview, then scale it uniformly to fit inside the 6mm @page
-     margin (198mm printable width). With width:100% + zoom the browser
+     on-screen preview, then scale it uniformly to fit inside the 4mm @page
+     margin (202mm printable width). With width:100% + zoom the browser
      re-flowed the sheet at a wider layout width in print, which changed column
      widths, wrapping and alignment compared to the preview. */
   .print-sheet {
@@ -191,7 +191,7 @@ html.dark {
     background: #ffffff !important;
     color: #111827 !important;
     overflow: visible !important;
-    zoom: 0.942857;
+    zoom: 0.961905;
   }
 
   .print-sheet[data-paper-size='A5'] {

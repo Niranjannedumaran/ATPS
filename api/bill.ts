@@ -1,6 +1,7 @@
 import { jsPDF } from 'jspdf';
 import fs from 'node:fs';
 import path from 'node:path';
+import { BASTLIGA_ONE_TTF_BASE64 } from '../src/lib/domain/bastligaFont';
 
 interface ReqLike {
   query?: Record<string, string | string[] | undefined>;
@@ -269,6 +270,8 @@ export function buildPdfBuffer(
   hallmarkDataUrl: string | null
 ): Buffer {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  doc.addFileToVFS('BastligaOne-Regular.ttf', BASTLIGA_ONE_TTF_BASE64);
+  doc.addFont('BastligaOne-Regular.ttf', 'BastligaOne', 'normal');
   const pageW = 210;
   const margin = 12;
   const contentW = pageW - margin * 2;
@@ -783,16 +786,17 @@ export function buildPdfBuffer(
   const maxTermLines = Math.max(2, Math.floor((272 - (termsY + 4)) / 3));
   doc.text(termsLines.slice(0, maxTermLines), margin, termsY + 4);
 
-  // Authorised Signatory (name only)
-  const sigY = Math.min(265, Math.max(y, termsY + 28) + 9);
+  // Authorised Signatory (signature name in Bastliga One)
+  const sigY = Math.min(263, Math.max(y, termsY + 28) + 11);
   const sigCenterX = rightEdge - 28;
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10);
+  doc.setFont('BastligaOne', 'normal');
+  doc.setFontSize(18);
   doc.setTextColor(12, 59, 78);
   doc.text(nilIfBlank(managingAdmin), sigCenterX, sigY, { align: 'center' });
   doc.setDrawColor(100, 116, 139);
   doc.setLineWidth(0.25);
   doc.line(sigCenterX - 24, sigY + 2, sigCenterX + 24, sigY + 2);
+  doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.2);
   doc.setTextColor(15, 23, 42);
   doc.text(`For ${nilIfBlank(shopName)}`, sigCenterX, sigY + 6, { align: 'center' });

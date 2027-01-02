@@ -3,6 +3,13 @@ import type { Invoice, ShopSettings } from '@/types/models';
 import { amountToIndianWords } from './numberToWords';
 import { NIL, nilIfBlank, qtyDisplay } from './display';
 import { formatDateIN } from '@/lib/utils';
+import { BASTLIGA_ONE_TTF_BASE64 } from './bastligaFont';
+
+/** Register the Bastliga One signature face on a jsPDF document. */
+export function registerSignatureFont(doc: jsPDF): void {
+  doc.addFileToVFS('BastligaOne-Regular.ttf', BASTLIGA_ONE_TTF_BASE64);
+  doc.addFont('BastligaOne-Regular.ttf', 'BastligaOne', 'normal');
+}
 
 function cleanAdminName(name?: string): string {
   if (!name) return '';
@@ -39,6 +46,7 @@ function truncateToWidth(doc: jsPDF, text: string, maxWidth: number): string {
  */
 export function buildInvoicePdfDoc(invoice: Invoice, settings: ShopSettings): jsPDF {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  registerSignatureFont(doc);
   const pageW = 210;
   const margin = 12;
   const contentW = pageW - margin * 2;
@@ -488,15 +496,16 @@ export function buildInvoicePdfDoc(invoice: Invoice, settings: ShopSettings): js
   const maxTermLines = Math.max(2, Math.floor((268 - (termsY + 4)) / 3.1));
   doc.text(termsLines.slice(0, maxTermLines), margin, termsY + 4);
 
-  // Authorised Signatory (name only)
-  const sigY = Math.min(264, Math.max(y, termsY + 30) + 12);
+  // Authorised Signatory (signature name in Bastliga One)
+  const sigY = Math.min(262, Math.max(y, termsY + 30) + 14);
   const sigCenterX = rightEdge - 28;
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10);
+  doc.setFont('BastligaOne', 'normal');
+  doc.setFontSize(18);
   doc.setTextColor(12, 59, 78);
   doc.text(nilIfBlank(managingAdmin), sigCenterX, sigY, { align: 'center' });
   doc.setDrawColor(100, 116, 139);
   doc.line(sigCenterX - 24, sigY + 2, sigCenterX + 24, sigY + 2);
+  doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.2);
   doc.setTextColor(15, 23, 42);
   doc.text(`For ${nilIfBlank(invoice.shopSnapshot.shopName)}`, sigCenterX, sigY + 6, {

@@ -61,12 +61,18 @@ const ShopBrandMark: React.FC<{ logoDataUrl?: string; className?: string }> = ({
 /** Requested devotional artwork shown on the left side of every printed invoice/receipt. */
 const DeityBrandMark: React.FC<{ className?: string }> = ({ className }) => (
   <div
-    className={`w-[58px] h-[70px] rounded-xl border border-[#c5a059]/60 bg-transparent overflow-hidden shrink-0 shadow-sm ${className ?? ''}`}
+    className={`w-[52px] h-[62px] rounded-xl border border-[#c5a059]/60 bg-transparent overflow-hidden shrink-0 shadow-sm ${className ?? ''}`}
   >
     <img
       src="/deity-logo.webp"
       alt="Temple deity"
-      className="block w-full h-full object-contain"
+      className="block w-full h-full object-contain print:hidden"
+    />
+    <img
+      src="/deity-logo-print.jpg"
+      alt=""
+      aria-hidden="true"
+      className="hidden print:block w-full h-full object-contain"
     />
   </div>
 );
@@ -385,7 +391,7 @@ export const PrintOverlays: React.FC = () => {
           </div>
 
           {/* Showroom Header flanked by Deity Artwork & BIS Hallmark */}
-          <div className="flex items-center justify-between gap-4 px-6 py-3 border-b border-slate-200">
+          <div className="flex items-center justify-between gap-4 px-6 py-2 border-b border-slate-200">
             <div className="flex items-center gap-2 shrink-0">
               <DeityBrandMark />
               {db.settings.logoDataUrl && (
@@ -412,9 +418,9 @@ export const PrintOverlays: React.FC = () => {
 
           {/* Customer & Consignee (left) | Invoice Metadata (right) */}
           <div className="grid grid-cols-12 border-b border-slate-200">
-            <div className="col-span-7 border-r border-slate-200 p-4 space-y-2">
+            <div className="col-span-7 border-r border-slate-200 px-4 py-3 space-y-1.5">
               <div>
-                <div className="text-[8.5px] font-bold uppercase tracking-[0.16em] text-[#0c3b4e]/75 mb-1">
+                <div className="text-[8.5px] font-bold uppercase tracking-[0.16em] text-[#0c3b4e]/75 mb-0.5">
                   Details of Receiver | Billed To
                 </div>
                 <div className="text-[13px] font-bold text-slate-900 leading-tight">
@@ -423,7 +429,7 @@ export const PrintOverlays: React.FC = () => {
                     ({nilIfBlank(invoice.customerSnapshot.customerCode)})
                   </span>
                 </div>
-                <div className="text-[10px] text-slate-600 mt-1">
+                <div className="text-[10px] text-slate-600 mt-0.5">
                   {joinOrNil([
                     invoice.customerSnapshot.address,
                     invoice.customerSnapshot.city,
@@ -431,7 +437,7 @@ export const PrintOverlays: React.FC = () => {
                     invoice.customerSnapshot.pincode,
                   ])}
                 </div>
-                <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-[10px] text-slate-700 mt-2">
+                <div className="grid grid-cols-2 gap-x-4 gap-y-0.5 text-[10px] text-slate-700 mt-1">
                   <div>
                     <span className="text-slate-500">Contact: </span>
                     <strong>{nilIfBlank(invoice.customerSnapshot.phone)}</strong>
@@ -454,8 +460,8 @@ export const PrintOverlays: React.FC = () => {
               </div>
 
               {/* Consignee / Shipped To Panel */}
-              <div className="rounded-lg border border-slate-200 bg-slate-50/80 px-3 py-1.5">
-                <div className="text-[8px] font-bold uppercase tracking-[0.14em] text-slate-500 mb-1">
+              <div className="rounded-lg border border-slate-200 bg-slate-50/80 px-3 py-1">
+                <div className="text-[8px] font-bold uppercase tracking-[0.14em] text-slate-500 mb-0.5">
                   Details of Consignee | Shipped To
                 </div>
                 {invoice.sameAsBilling === false && invoice.consigneeSnapshot?.recipientName ? (
@@ -487,8 +493,8 @@ export const PrintOverlays: React.FC = () => {
               </div>
             </div>
 
-            <div className="col-span-5 p-4 text-[10px]">
-              <div className="text-[8.5px] font-bold uppercase tracking-[0.16em] text-[#0c3b4e]/75 mb-1">
+            <div className="col-span-5 px-4 py-3 text-[10px]">
+              <div className="text-[8.5px] font-bold uppercase tracking-[0.16em] text-[#0c3b4e]/75 mb-0.5">
                 Invoice Details
               </div>
               <table className="w-full border-collapse">
@@ -504,54 +510,49 @@ export const PrintOverlays: React.FC = () => {
           </div>
 
           {/* Clean Jewellery Item Table */}
-          <div className="px-6 pt-3 pb-2">
+          <div className="px-6 pt-2 pb-1.5">
             <div className="rounded-lg border border-slate-200 overflow-hidden">
               <table className="w-full border-collapse text-[9.5px]">
                 <thead>
                   <tr className="bg-[#0c3b4e] text-white border-b-2 border-[#c5a059]">
-                    <th className="px-1.5 py-2 text-center w-6 font-semibold">#</th>
-                    <th className="px-2 py-2 text-left font-semibold">Name of Product / Description</th>
-                    <th className="px-1.5 py-2 text-center w-10 font-semibold">
+                    <th className="px-1.5 py-1.5 text-center w-6 font-semibold">#</th>
+                    <th className="px-2 py-1.5 text-left font-semibold">Name of Product / Description</th>
+                    <th className="px-1.5 py-1.5 text-center w-10 font-semibold">
                       HSN
                       <div className="text-[7px] font-normal text-slate-300">(Code)</div>
                     </th>
-                    <th className="px-1.5 py-2 text-center w-12 font-semibold">
+                    <th className="px-1.5 py-1.5 text-center w-12 font-semibold">
                       Purity
                       <div className="text-[7px] font-normal text-slate-300">(Quality)</div>
                     </th>
-                    <th className="px-1.5 py-2 text-right w-12 font-semibold">
+                    <th className="px-1.5 py-1.5 text-right w-12 font-semibold">
                       Grs. Wt
                       <div className="text-[7px] font-normal text-slate-300">(Total g)</div>
                     </th>
-                    <th className="px-1.5 py-2 text-right w-10 font-semibold">
+                    <th className="px-1.5 py-1.5 text-right w-10 font-semibold">
                       Stone
                       <div className="text-[7px] font-normal text-slate-300">(Wt g)</div>
                     </th>
-                    <th className="px-1.5 py-2 text-right w-12 font-semibold">
+                    <th className="px-1.5 py-1.5 text-right w-12 font-semibold">
                       Net Wt
                       <div className="text-[7px] font-normal text-slate-300">(Metal g)</div>
                     </th>
-                    <th className="px-1.5 py-2 text-right w-[50px] font-semibold">Rate/g</th>
-                    <th className="px-1.5 py-2 text-right w-14 font-semibold">
+                    <th className="px-1.5 py-1.5 text-right w-[50px] font-semibold">Rate/g</th>
+                    <th className="px-1.5 py-1.5 text-right w-14 font-semibold">
                       Mkg. Chg.
                       <div className="text-[7px] font-normal text-slate-300">(Wast./Lab.)</div>
                     </th>
-                    <th className="px-1.5 py-2 text-right w-[62px] font-semibold">Taxable</th>
-                    <th className="px-1.5 py-2 text-center w-8 font-semibold">GST%</th>
-                    <th className="px-1.5 py-2 text-right w-14 font-semibold">GST Amt</th>
-                    <th className="px-2 py-2 text-right w-[68px] font-semibold">Total</th>
+                    <th className="px-1.5 py-1.5 text-right w-[62px] font-semibold">Taxable</th>
+                    <th className="px-1.5 py-1.5 text-center w-8 font-semibold">GST%</th>
+                    <th className="px-1.5 py-1.5 text-right w-14 font-semibold">GST Amt</th>
+                    <th className="px-2 py-1.5 text-right w-[68px] font-semibold">Total</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
                   {invoice.items.map((it, i) => (
-                    <tr
-                      key={it.id}
-                      className={`align-top even:bg-[#faf7ef]/70 ${
-                        i === 3 ? 'print:break-before-page' : ''
-                      }`}
-                    >
-                      <td className="px-1.5 py-1.5 text-center tabular-nums text-slate-400 font-semibold">{i + 1}</td>
-                      <td className="px-2 py-1.5">
+                    <tr key={it.id} className="align-top even:bg-[#faf7ef]/70">
+                      <td className="px-1.5 py-1 text-center tabular-nums text-slate-400 font-semibold">{i + 1}</td>
+                      <td className="px-2 py-1">
                         <div className="font-semibold text-slate-900">
                           {nilIfBlank(it.description)}
                           <span className="ml-1.5 text-[8px] font-medium uppercase tracking-wide text-slate-400">
@@ -592,8 +593,10 @@ export const PrintOverlays: React.FC = () => {
                                 Wastage Wt:{' '}
                                 <strong className="font-medium text-slate-700">
                                   {it.computed.wastageWeight.toFixed(3)} g
-                                </strong>{' '}
-                                · Billable Wt:{' '}
+                                </strong>
+                              </span>,
+                              <span key="billable-wt">
+                                Billable Wt:{' '}
                                 <strong className="font-medium text-slate-700">
                                   {it.computed.billableWeight.toFixed(3)} g
                                 </strong>
@@ -630,23 +633,23 @@ export const PrintOverlays: React.FC = () => {
                           }
                           if (details.length === 0) return null;
                           return (
-                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[8px] text-slate-500 mt-0.5 leading-tight">
+                            <div className="flex flex-col items-start text-[8px] text-slate-500 mt-0.5 leading-[1.2]">
                               {details}
                             </div>
                           );
                         })()}
                       </td>
-                      <td className="px-1.5 py-1.5 text-center">{nilIfBlank(it.hsnCode)}</td>
-                      <td className="px-1.5 py-1.5 text-center font-medium">{nilIfBlank(it.quality)}</td>
-                      <td className="px-1.5 py-1.5 text-right tabular-nums">{Number(it.grossWeight || 0).toFixed(3)}</td>
-                      <td className="px-1.5 py-1.5 text-right tabular-nums">{Number(it.stoneWeight || 0).toFixed(3)}</td>
-                      <td className="px-1.5 py-1.5 text-right tabular-nums font-semibold">
+                      <td className="px-1.5 py-1 text-center">{nilIfBlank(it.hsnCode)}</td>
+                      <td className="px-1.5 py-1 text-center font-medium">{nilIfBlank(it.quality)}</td>
+                      <td className="px-1.5 py-1 text-right tabular-nums">{Number(it.grossWeight || 0).toFixed(3)}</td>
+                      <td className="px-1.5 py-1 text-right tabular-nums">{Number(it.stoneWeight || 0).toFixed(3)}</td>
+                      <td className="px-1.5 py-1 text-right tabular-nums font-semibold">
                         {it.computed.netWeight.toFixed(3)}
                       </td>
-                      <td className="px-1.5 py-1.5 text-right tabular-nums">
+                      <td className="px-1.5 py-1 text-right tabular-nums">
                         {it.ratePerGram > 0 ? it.ratePerGram.toFixed(0) : NIL}
                       </td>
-                      <td className="px-1.5 py-1.5 text-right tabular-nums">
+                      <td className="px-1.5 py-1 text-right tabular-nums">
                         {(
                           it.computed.wastage +
                           it.computed.labour +
@@ -654,12 +657,12 @@ export const PrintOverlays: React.FC = () => {
                           it.computed.otherCharges
                         ).toFixed(0)}
                       </td>
-                      <td className="px-1.5 py-1.5 text-right tabular-nums font-medium">
+                      <td className="px-1.5 py-1 text-right tabular-nums font-medium">
                         {it.computed.taxableValue.toFixed(2)}
                       </td>
-                      <td className="px-1 py-1.5 text-center tabular-nums">{it.gstRatePercent || 0}%</td>
-                      <td className="px-1.5 py-1.5 text-right tabular-nums">{it.computed.totalTax.toFixed(2)}</td>
-                      <td className="px-2 py-1.5 text-right tabular-nums font-semibold text-[#0c3b4e]">
+                      <td className="px-1 py-1 text-center tabular-nums">{it.gstRatePercent || 0}%</td>
+                      <td className="px-1.5 py-1 text-right tabular-nums">{it.computed.totalTax.toFixed(2)}</td>
+                      <td className="px-2 py-1 text-right tabular-nums font-semibold text-[#0c3b4e]">
                         {it.computed.lineTotal.toFixed(2)}
                       </td>
                     </tr>
@@ -675,27 +678,27 @@ export const PrintOverlays: React.FC = () => {
                 </tbody>
                 <tfoot>
                   <tr className="bg-slate-50 font-bold text-slate-900 border-t border-slate-300">
-                    <td colSpan={4} className="px-2 py-1.5 text-right">
+                    <td colSpan={4} className="px-2 py-1 text-right">
                       Total :
                     </td>
-                    <td className="px-1.5 py-1.5 text-right tabular-nums">
+                    <td className="px-1.5 py-1 text-right tabular-nums">
                       {invoice.totalGrossWeight.toFixed(3)}
                     </td>
-                    <td className="px-1.5 py-1.5 text-right tabular-nums">
+                    <td className="px-1.5 py-1 text-right tabular-nums">
                       {invoice.totalStoneWeight.toFixed(3)}
                     </td>
-                    <td className="px-1.5 py-1.5 text-right tabular-nums">
+                    <td className="px-1.5 py-1 text-right tabular-nums">
                       {invoice.totalNetWeight.toFixed(3)}
                     </td>
                     <td colSpan={2} />
-                    <td className="px-1.5 py-1.5 text-right tabular-nums">
+                    <td className="px-1.5 py-1 text-right tabular-nums">
                       {invoice.taxableSubtotal.toFixed(2)}
                     </td>
                     <td />
-                    <td className="px-1.5 py-1.5 text-right tabular-nums">
+                    <td className="px-1.5 py-1 text-right tabular-nums">
                       {invoice.totalTax.toFixed(2)}
                     </td>
-                    <td className="px-2 py-1.5 text-right tabular-nums text-[#0c3b4e]">
+                    <td className="px-2 py-1 text-right tabular-nums text-[#0c3b4e]">
                       {invoice.grandTotal.toFixed(2)}
                     </td>
                   </tr>
@@ -706,7 +709,7 @@ export const PrintOverlays: React.FC = () => {
 
           {/* Metal-Wise Weight Subtotals */}
           {invoice.metalWeightSubtotals && invoice.metalWeightSubtotals.length > 0 && (
-            <div className="flex flex-wrap gap-x-5 gap-y-1 mx-6 mb-2 rounded-lg bg-slate-50 border border-slate-200 px-3 py-1 text-[9px] tabular-nums">
+            <div className="flex flex-wrap gap-x-5 gap-y-1 mx-6 mb-1.5 rounded-lg bg-slate-50 border border-slate-200 px-3 py-0.5 text-[9px] tabular-nums">
               <span className="font-bold uppercase tracking-wider text-slate-500">
                 Weight Summary:
               </span>
@@ -728,7 +731,7 @@ export const PrintOverlays: React.FC = () => {
           )}
 
           {/* Amount in Words */}
-          <div className="mx-6 mb-2 rounded-lg border border-[#c5a059]/35 bg-[#fbf7ef] px-3.5 py-2 text-[10.5px]">
+          <div className="mx-6 mb-1.5 rounded-lg border border-[#c5a059]/35 bg-[#fbf7ef] px-3.5 py-1.5 text-[10.5px]">
             <span className="text-[9px] font-bold uppercase tracking-wider text-[#8c6b2f]">
               Amount in Words:{' '}
             </span>
@@ -736,7 +739,7 @@ export const PrintOverlays: React.FC = () => {
           </div>
 
           {/* Bottom Split: Bank Details | Scan to Pay | Totals Box */}
-          <div className="print-break-avoid grid grid-cols-12 gap-4 px-6 py-3 border-t border-slate-200 items-start">
+          <div className="print-break-avoid grid grid-cols-12 gap-4 px-6 py-2 border-t border-slate-200 items-start">
             <div className="col-span-4 flex flex-col text-[10px] text-slate-700">
               <div className="mb-1 text-[8.5px] font-bold uppercase tracking-[0.14em] text-[#0c3b4e]/75 leading-tight">
                 Bank Details
@@ -845,10 +848,10 @@ export const PrintOverlays: React.FC = () => {
                     </tr>
                   )}
                   <tr className="bg-[#0c3b4e] text-white">
-                    <td className="px-3 py-1.5 font-bold text-[11px] uppercase tracking-wider border-t-2 border-[#c5a059]">
+                    <td className="px-3 py-1 font-bold text-[11px] uppercase tracking-wider border-t-2 border-[#c5a059]">
                       Grand Total
                     </td>
-                    <td className="px-3 py-1.5 text-right tabular-nums font-extrabold text-[15px] text-[#f2dca6] border-t-2 border-[#c5a059]">
+                    <td className="px-3 py-1 text-right tabular-nums font-extrabold text-[15px] text-[#f2dca6] border-t-2 border-[#c5a059]">
                       {formatINR(invoice.grandTotal)}
                     </td>
                   </tr>
@@ -866,7 +869,7 @@ export const PrintOverlays: React.FC = () => {
                   </tr>
                 </tbody>
               </table>
-              <div className="flex items-center justify-end border-t border-dashed border-slate-200 bg-slate-50/70 px-3 py-1.5">
+              <div className="flex items-center justify-end border-t border-dashed border-slate-200 bg-slate-50/70 px-3 py-1">
                 {invoice.status === 'cancelled' ? (
                   <span className="inline-block -rotate-2 rounded-md border-[2.5px] border-rose-700/80 px-2.5 py-0.5 text-[13px] font-black uppercase tracking-[0.2em] text-rose-700/90 [print-color-adjust:exact]">
                     Cancelled
@@ -890,7 +893,7 @@ export const PrintOverlays: React.FC = () => {
           </div>
 
           {/* Declaration & Authorised Signatory ONLY (No Customer Signature on GST Invoice per Section 12) */}
-          <div className="print-break-avoid grid grid-cols-12 gap-4 mx-6 py-2 border-t border-slate-200 items-end">
+          <div className="print-break-avoid grid grid-cols-12 gap-4 mx-6 py-1.5 border-t border-slate-200 items-end">
             <div className="col-span-8 text-[9px] text-slate-600 leading-snug space-y-1">
               <div className="font-bold text-slate-900 text-[9.5px]">
                 Declaration &amp; Legal Terms (E. &amp; O.E.):
@@ -902,9 +905,12 @@ export const PrintOverlays: React.FC = () => {
                 where marked with HUID. • <em>E. &amp; O.E.</em> (Errors &amp; Omissions Excepted).
               </div>
             </div>
-            <div className="col-span-4 text-right pt-2">
+            <div className="col-span-4 text-right pt-1.5">
               <div className="inline-block min-w-[175px] text-center">
-                <div className="text-[12px] font-semibold text-[#0c3b4e] pb-1 min-h-[20px]">
+                <div
+                  className="text-[24px] leading-none text-[#0c3b4e] pb-1 min-h-[26px]"
+                  style={{ fontFamily: "'Bastliga One', cursive" }}
+                >
                   {nilIfBlank(cleanAdminName(invoice.responsibleAdminName || invoice.createdBy))}
                 </div>
                 <div className="border-t border-slate-400 pt-1 text-[10px] text-slate-700">
@@ -917,7 +923,7 @@ export const PrintOverlays: React.FC = () => {
             </div>
           </div>
 
-          <div className="text-center text-[9px] text-slate-400 pb-2 pt-1 border-t border-slate-100">
+          <div className="text-center text-[9px] text-slate-400 pb-1.5 pt-0.5 border-t border-slate-100">
             This is a computer-generated GST Tax Invoice.
           </div>
         </div>
@@ -947,7 +953,7 @@ export const PrintOverlays: React.FC = () => {
           </div>
 
           {/* Showroom Header flanked by Deity Artwork & BIS Hallmark */}
-          <div className="flex items-center justify-between gap-4 px-6 py-3 border-b border-slate-200">
+          <div className="flex items-center justify-between gap-4 px-6 py-2 border-b border-slate-200">
             <div className="flex items-center gap-2 shrink-0">
               <DeityBrandMark />
               {db.settings.logoDataUrl && (
@@ -980,7 +986,7 @@ export const PrintOverlays: React.FC = () => {
 
           {/* Received From | Receipt Details */}
           <div className="grid grid-cols-12 border-b border-slate-200">
-            <div className="col-span-7 border-r border-slate-200 p-4 space-y-2">
+            <div className="col-span-7 border-r border-slate-200 px-4 py-3 space-y-1.5">
               <div className="text-[8.5px] font-bold uppercase tracking-[0.16em] text-[#0c3b4e]/75">
                 Received With Thanks From
               </div>
@@ -990,7 +996,7 @@ export const PrintOverlays: React.FC = () => {
               <div className="text-[10px] text-slate-600">
                 Customer ID: <strong className="text-slate-800">{nilIfBlank(receipt.customerCode)}</strong>
               </div>
-              <div className="rounded-lg border border-slate-200 bg-slate-50/80 px-3 py-2 text-[10px] text-slate-600">
+              <div className="rounded-lg border border-slate-200 bg-slate-50/80 px-3 py-1.5 text-[10px] text-slate-600">
                 <span className="text-slate-500">Purpose / Allocation (For): </span>
                 <strong className="text-slate-900">
                   {receipt.primaryInvoiceNumber
@@ -1000,8 +1006,8 @@ export const PrintOverlays: React.FC = () => {
               </div>
             </div>
 
-            <div className="col-span-5 p-4 text-[10px]">
-              <div className="text-[8.5px] font-bold uppercase tracking-[0.16em] text-[#0c3b4e]/75 mb-1.5">
+            <div className="col-span-5 px-4 py-3 text-[10px]">
+              <div className="text-[8.5px] font-bold uppercase tracking-[0.16em] text-[#0c3b4e]/75 mb-1">
                 Receipt Details
               </div>
               <table className="w-full border-collapse">
@@ -1017,8 +1023,8 @@ export const PrintOverlays: React.FC = () => {
           </div>
 
           {/* Formal Amount Box + Indian Words */}
-          <div className="px-6 py-3 border-b border-slate-200 space-y-2.5">
-            <div className="relative overflow-hidden rounded-xl bg-gradient-to-r from-[#0a3344] via-[#11506a] to-[#0a3344] px-5 py-2.5 text-white shadow-[0_6px_18px_rgba(12,59,78,0.28)]">
+          <div className="px-6 py-2 border-b border-slate-200 space-y-2">
+            <div className="relative overflow-hidden rounded-xl bg-gradient-to-r from-[#0a3344] via-[#11506a] to-[#0a3344] px-5 py-2 text-white shadow-[0_6px_18px_rgba(12,59,78,0.28)]">
               <div className="pointer-events-none absolute -right-8 -top-10 h-32 w-32 rounded-full bg-[#c5a059]/15" />
               <div className="pointer-events-none absolute -right-2 top-6 h-16 w-16 rounded-full border border-[#c5a059]/25" />
               <div className="relative flex items-end justify-between gap-4">
@@ -1026,7 +1032,7 @@ export const PrintOverlays: React.FC = () => {
                   <div className="text-[9px] font-bold uppercase tracking-[0.24em] text-[#e6cd92]">
                     Amount Received · INR
                   </div>
-                  <div className="text-[10.5px] font-medium text-white/85 mt-1.5 leading-snug">
+                  <div className="text-[10.5px] font-medium text-white/85 mt-1 leading-snug">
                     {amountToIndianWords(receipt.amountReceived)}
                   </div>
                 </div>
@@ -1056,23 +1062,23 @@ export const PrintOverlays: React.FC = () => {
               <table className="w-full border-collapse text-[10px]">
                 <thead>
                   <tr className="bg-[#0c3b4e] text-white">
-                    <th className="px-3 py-1.5 text-left w-10 font-semibold">#</th>
-                    <th className="px-3 py-1.5 text-left font-semibold">Payment Mode (How Paid)</th>
-                    <th className="px-3 py-1.5 text-left font-semibold">Reference (Txn / Cheque #)</th>
-                    <th className="px-3 py-1.5 text-right w-36 font-semibold">Amount (₹)</th>
+                    <th className="px-3 py-1 text-left w-10 font-semibold">#</th>
+                    <th className="px-3 py-1 text-left font-semibold">Payment Mode (How Paid)</th>
+                    <th className="px-3 py-1 text-left font-semibold">Reference (Txn / Cheque #)</th>
+                    <th className="px-3 py-1 text-right w-36 font-semibold">Amount (₹)</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
                   {receiptPaymentParts(receipt).map((sp, idx) => (
                     <tr key={idx}>
-                      <td className="px-3 py-1.5 text-center tabular-nums text-slate-500">{idx + 1}</td>
-                      <td className="px-3 py-1.5 uppercase font-semibold text-slate-800">
+                      <td className="px-3 py-1 text-center tabular-nums text-slate-500">{idx + 1}</td>
+                      <td className="px-3 py-1 uppercase font-semibold text-slate-800">
                         {sp.method.replace('_', ' ')}
                       </td>
-                      <td className="px-3 py-1.5 text-slate-600">
+                      <td className="px-3 py-1 text-slate-600">
                         {nilIfBlank(sp.reference || receipt.transactionRef)}
                       </td>
-                      <td className="px-3 py-1.5 text-right font-semibold tabular-nums">
+                      <td className="px-3 py-1 text-right font-semibold tabular-nums">
                         {sp.amount.toFixed(2)}
                       </td>
                     </tr>
@@ -1121,7 +1127,7 @@ export const PrintOverlays: React.FC = () => {
             {/* Previous / Allocated / Remaining Balance Row */}
             {(receipt.previousBalance !== undefined || receipt.remainingBalance !== undefined) && (
               <div className="grid grid-cols-3 rounded-xl border border-slate-200 overflow-hidden text-[11px] tabular-nums shadow-[0_2px_10px_rgba(12,59,78,0.06)]">
-                <div className="px-4 py-2 border-r border-slate-200">
+                <div className="px-4 py-1.5 border-r border-slate-200">
                   <div className="text-[8.5px] uppercase font-bold tracking-wider text-slate-500">
                     Previous Outstanding
                   </div>
@@ -1129,7 +1135,7 @@ export const PrintOverlays: React.FC = () => {
                     {formatINR(receipt.previousBalance ?? 0)}
                   </div>
                 </div>
-                <div className="px-4 py-2 border-r border-slate-200 text-center bg-emerald-50/70">
+                <div className="px-4 py-1.5 border-r border-slate-200 text-center bg-emerald-50/70">
                   <div className="text-[8.5px] uppercase font-bold tracking-wider text-emerald-700">
                     {receipt.allocatedAmount !== undefined &&
                     Math.abs(receipt.allocatedAmount - receipt.amountReceived) > 0.01
@@ -1146,7 +1152,7 @@ export const PrintOverlays: React.FC = () => {
                       </div>
                     )}
                 </div>
-                <div className="px-4 py-2 text-right bg-rose-50/70">
+                <div className="px-4 py-1.5 text-right bg-rose-50/70">
                   <div className="text-[8.5px] uppercase font-bold tracking-wider text-rose-700">
                     Remaining Due
                   </div>
@@ -1158,7 +1164,7 @@ export const PrintOverlays: React.FC = () => {
             )}
 
             {/* Manual Metal Rates (always present, Nil default) */}
-            <div className="grid grid-cols-3 gap-3 rounded-lg border border-slate-200 bg-slate-50/70 px-4 py-2 text-[10px]">
+            <div className="grid grid-cols-3 gap-3 rounded-lg border border-slate-200 bg-slate-50/70 px-4 py-1.5 text-[10px]">
               <div>
                 <div className="text-[8.5px] uppercase font-bold tracking-wider text-slate-500">
                   Manual Gold Rate (₹/g)
@@ -1258,7 +1264,7 @@ export const PrintOverlays: React.FC = () => {
             )}
 
             {/* Accountability Strip */}
-            <div className="grid grid-cols-3 gap-3 rounded-lg border border-slate-200 bg-slate-50/70 px-4 py-2 text-[10px]">
+            <div className="grid grid-cols-3 gap-3 rounded-lg border border-slate-200 bg-slate-50/70 px-4 py-1.5 text-[10px]">
               <div>
                 <span className="text-slate-500">Managed By: </span>
                 <strong className="text-[#0c3b4e]">
@@ -1316,7 +1322,7 @@ export const PrintOverlays: React.FC = () => {
             )}
 
             {/* Legal Disclosures for Indian Jewellery Payment Receipt */}
-            <div className="rounded-lg border border-slate-200 bg-slate-50/70 px-3.5 py-2 text-[9px] text-slate-600 leading-relaxed space-y-0.5">
+            <div className="rounded-lg border border-slate-200 bg-slate-50/70 px-3.5 py-1.5 text-[9px] text-slate-600 leading-relaxed space-y-0.5">
               <div className="font-bold text-slate-800 uppercase tracking-wider text-[8.5px]">
                 Legal Declaration &amp; Terms (E. &amp; O.E.)
               </div>
@@ -1336,7 +1342,7 @@ export const PrintOverlays: React.FC = () => {
           </div>
 
           {/* Generous Physical Signing Area */}
-          <div className="print-break-avoid px-6 pt-6 pb-3 grid grid-cols-3 gap-6 items-end text-[10px] border-t border-slate-100">
+          <div className="print-break-avoid px-6 pt-4 pb-2 grid grid-cols-3 gap-6 items-end text-[10px] border-t border-slate-100">
             <div className="text-center">
               <div className="border-t border-slate-400 pt-1.5 font-medium text-slate-600">
                 Customer Signature
@@ -1347,7 +1353,10 @@ export const PrintOverlays: React.FC = () => {
               <span>BIS 916 Hallmark</span>
             </div>
             <div className="text-center">
-              <div className="text-[12px] font-semibold text-[#0c3b4e] pb-1.5 min-h-[22px]">
+              <div
+                className="text-[24px] leading-none text-[#0c3b4e] pb-1.5 min-h-[26px]"
+                style={{ fontFamily: "'Bastliga One', cursive" }}
+              >
                 {nilIfBlank(cleanAdminName(receipt.responsibleAdminName || receipt.createdBy))}
               </div>
               <div className="border-t border-slate-400 pt-1.5 text-slate-700">
@@ -1357,7 +1366,7 @@ export const PrintOverlays: React.FC = () => {
             </div>
           </div>
 
-          <div className="text-center text-[9px] text-slate-400 pb-1.5">
+          <div className="text-center text-[9px] text-slate-400 pb-1">
             Thank you for choosing {nilIfBlank(db.settings.shopName)}. This is a computer-generated payment receipt.
           </div>
         </div>

@@ -322,7 +322,9 @@ export const RatesPage: React.FC = () => {
                           {formatDateIN(h.effectiveDate)} · {h.effectiveTime}
                         </td>
                         <td className="px-4 py-2.5 font-medium">{h.qualityLabel}</td>
-                        <td className="px-4 py-2.5 text-right tabular-nums">{h.purityPercent}%</td>
+                        <td className="px-4 py-2.5 text-right tabular-nums">
+                          {h.purityPercent > 0 ? `${h.purityPercent}%` : '—'}
+                        </td>
                         <td className="px-4 py-2.5 text-right font-semibold tabular-nums">
                           {formatINR(h.ratePerGram)}
                         </td>

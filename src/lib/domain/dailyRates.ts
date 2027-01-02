@@ -1,5 +1,5 @@
 import type { MetalType } from './valuation';
-import type { ShopSettings } from '@/types/models';
+import type { RateHistoryEntry, ShopSettings } from '@/types/models';
 
 /**
  * Daily gold & silver rate helpers.
@@ -91,6 +91,55 @@ export function rateForMetal(
   if (metalType === 'gold') return rates.goldRate;
   if (metalType === 'silver') return rates.silverRate;
   return 0;
+}
+
+export type DailyRateHistoryDraft = Pick<
+  RateHistoryEntry,
+  | 'metalType'
+  | 'qualityLabel'
+  | 'purityPercent'
+  | 'ratePerGram'
+  | 'effectiveDate'
+  | 'effectiveTime'
+  | 'remarks'
+>;
+
+/**
+ * Build the history ledger entries to keep after daily rates are reset or deleted.
+ * Yesterday's gold/silver prices are archived here before the active values are cleared.
+ */
+export function buildDailyRateHistoryEntries(
+  settings: DailyRateSettingsSlice | null | undefined,
+  options: { fallbackDate: string; remarks: string; effectiveTime?: string }
+): DailyRateHistoryDraft[] {
+  const gold = toSafeRate(settings?.dailyGoldRate);
+  const silver = toSafeRate(settings?.dailySilverRate);
+  const effectiveDate = settings?.dailyRateDate || options.fallbackDate;
+  const effectiveTime = options.effectiveTime ?? 'Daily';
+  const entries: DailyRateHistoryDraft[] = [];
+  if (gold > 0) {
+    entries.push({
+      metalType: 'gold',
+      qualityLabel: 'Daily Gold Rate',
+      purityPercent: 0,
+      ratePerGram: gold,
+      effectiveDate,
+      effectiveTime,
+      remarks: options.remarks,
+    });
+  }
+  if (silver > 0) {
+    entries.push({
+      metalType: 'silver',
+      qualityLabel: 'Daily Silver Rate',
+      purityPercent: 0,
+      ratePerGram: silver,
+      effectiveDate,
+      effectiveTime,
+      remarks: options.remarks,
+    });
+  }
+  return entries;
 }
 
 /** Type guard used by settings migration/backup restore. */

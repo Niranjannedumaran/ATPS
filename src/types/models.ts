@@ -645,5 +645,6 @@ export type NavPage =
   | 'admins'
   | 'expenses'
   | 'reports'
+  | 'yearly-audit'
   | 'audit'
   | 'settings';

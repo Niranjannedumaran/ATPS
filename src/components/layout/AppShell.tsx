@@ -12,6 +12,7 @@ import {
   ShieldCheck,
   CreditCard,
   BarChart3,
+  CalendarRange,
   History,
   Settings,
   PanelLeftClose,
@@ -55,6 +56,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'admins', label: 'Admins (Staff & Roles)', icon: ShieldCheck, group: 'Operations' },
   { id: 'expenses', label: 'Expenses (Shop Spending)', icon: CreditCard, group: 'Operations' },
   { id: 'reports', label: 'Reports (Sales & GST)', icon: BarChart3, group: 'Insights' },
+  { id: 'yearly-audit', label: 'Yearly Audit (Financial Year)', icon: CalendarRange, group: 'Insights' },
   { id: 'audit', label: 'Audit Logs (Change History)', icon: History, group: 'Insights' },
   { id: 'settings', label: 'Settings (Shop & Backup)', icon: Settings, group: 'System' },
 ];
@@ -73,6 +75,7 @@ const PAGE_TITLES: Record<NavPage, string> = {
   admins: 'Admin Management',
   expenses: 'Expenses',
   reports: 'Reports & Analytics',
+  'yearly-audit': 'Yearly Audit',
   audit: 'Activity & Audit Logs',
   settings: 'Settings',
 };

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  buildDailyRateHistoryEntries,
   getEffectiveDailyRates,
   isDailyRateExpired,
   normalizeDailyRateSettings,
@@ -62,6 +63,33 @@ describe('Daily gold & silver rate lifecycle', () => {
     expect(validateRateInput(-1, 'Gold rate')).toMatch(/non-negative/);
     expect(validateRateInput(NaN, 'Gold rate')).toMatch(/non-negative/);
     expect(validateRateInput(2_000_000, 'Gold rate')).toMatch(/unrealistically high/);
+  });
+
+  it("archives yesterday's daily rates into history before reset/delete", () => {
+    const entries = buildDailyRateHistoryEntries(
+      { dailyGoldRate: 7500, dailySilverRate: 95, dailyRateDate: '2026-12-29' },
+      { fallbackDate: '2026-12-30', remarks: 'Archived' }
+    );
+    expect(entries).toHaveLength(2);
+    expect(entries[0]).toMatchObject({
+      metalType: 'gold',
+      qualityLabel: 'Daily Gold Rate',
+      ratePerGram: 7500,
+      effectiveDate: '2026-12-29',
+      remarks: 'Archived',
+    });
+    expect(entries[1]).toMatchObject({
+      metalType: 'silver',
+      qualityLabel: 'Daily Silver Rate',
+      ratePerGram: 95,
+      effectiveDate: '2026-12-29',
+    });
+
+    const zero = buildDailyRateHistoryEntries(
+      { dailyGoldRate: 0, dailySilverRate: 0, dailyRateDate: '2026-12-29' },
+      { fallbackDate: '2026-12-30', remarks: 'Archived' }
+    );
+    expect(zero).toHaveLength(0);
   });
 
   it('normalizes settings for storage migration', () => {

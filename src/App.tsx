@@ -44,6 +44,9 @@ const ExpensesPage = lazy(() =>
 const ReportsPage = lazy(() =>
   import('@/pages/ReportsPage').then((m) => ({ default: m.ReportsPage }))
 );
+const YearlyAuditPage = lazy(() =>
+  import('@/pages/YearlyAuditPage').then((m) => ({ default: m.YearlyAuditPage }))
+);
 const AuditLogsPage = lazy(() =>
   import('@/pages/AuditLogsPage').then((m) => ({ default: m.AuditLogsPage }))
 );
@@ -122,6 +125,8 @@ const PageRouter: React.FC = () => {
         return <ExpensesPage />;
       case 'reports':
         return <ReportsPage />;
+      case 'yearly-audit':
+        return <YearlyAuditPage />;
       case 'audit':
         return <AuditLogsPage />;
       case 'settings':

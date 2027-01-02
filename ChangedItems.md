@@ -1,5 +1,28 @@
 # ChangedItems.md — R.JewelleryShopCRM (APTS Jewellers)
 
+## Dashboard Monthly View, Daily Metal Rate History & Separate Yearly Audit (2027-01-02)
+
+- **Dashboard keeps the monthly view**: the Sales & Collection Trend now defaults to **Month** (previously 30D), while the KPI cards continue showing Today's and Monthly Sales / Collections. Full-year reporting was not mixed into the dashboard.
+- **Daily metal prices reset/delete cleanly with yesterday's price archived in history**:
+  - The start-of-day auto-expire now saves yesterday's gold/silver rates into **Rate History** (`Daily Gold Rate` / `Daily Silver Rate`, with the original effective date and an explanatory remark) **before** clearing the active daily rates to default.
+  - Deleting today's daily rates also archives them to Rate History, and updating a same-day rate archives the superseded value.
+  - The daily-rate card and notices now explain this behaviour; Rate History shows `—` for purity on daily-rate rows (purity is not applicable to the generic daily rate).
+  - The Dashboard header strip now shows **Today's Metal Rates** (effective daily rates that reset each day) instead of persistent stale rates, and shows a clear reset/not-set message when no rates are active.
+- **Yearly Audit is a separate Financial-Year page** (Insights → **Yearly Audit (Financial Year)**):
+  - Select any financial year (`1 Apr – 31 Mar`) from the years present in the data.
+  - Shows 6 yearly KPIs (Total Sales, Collections, GST Collected, Expenses, Net Cash Flow, Year-End Outstanding), a monthly sales/collections/expenses chart, and a **12-month audit statement** (invoices, taxable, GST, sales, collections, expenses, net cash, outstanding) with totals.
+  - Includes GST summary (Taxable, CGST, SGST, IGST), **Four-Admin yearly accountability**, cancelled invoices/receipts **audit exceptions** with reasons, yearly document counts including archived daily rates, CSV export, and print.
+- Added regression test for archiving daily rates into history (114 tests passing); production build succeeds.
+
+### Files modified
+- `src/lib/domain/dailyRates.ts`, `src/lib/domain/__tests__/dailyRates.test.ts`
+- `src/context/CrmContext.tsx`
+- `src/components/rates/DailyRatesCard.tsx`, `src/pages/RatesPage.tsx`, `src/pages/DashboardPage.tsx`
+- `src/pages/YearlyAuditPage.tsx` (new), `src/types/models.ts`, `src/components/layout/AppShell.tsx`, `src/App.tsx`
+- `ChangedItems.md`
+
+---
+
 ## QR Bill PDF: Larger Table Text, Header Images & Shop Name (2027-01-02)
 
 - **Improved readability of the QR-scanned PDF**:

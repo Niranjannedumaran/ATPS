@@ -31,17 +31,19 @@ import { useCrm } from '@/context/CrmContext';
 import { Badge, Button, Card, CardBody, CardHeader, CardTitle, EmptyState, PageHeader } from '@/components/ui/Primitives';
 import { formatINR } from '@/lib/domain/money';
 import { receiptPaymentParts } from '@/lib/domain/payments';
-import { metalTypeLabel, metalSortRank } from '@/lib/domain/display';
+import { getEffectiveDailyRates } from '@/lib/domain/dailyRates';
 import { formatDateIN, formatDateTimeIN, todayISO } from '@/lib/utils';
 
 type RangeKey = '7d' | '30d' | 'month' | 'all';
 
 export const DashboardPage: React.FC = () => {
   const { db, setActivePage, openCustomerDetail, setPrintInvoiceId } = useCrm();
-  const [range, setRange] = useState<RangeKey>('30d');
+  // Dashboard defaults to the monthly view; the full financial-year audit lives on its own page.
+  const [range, setRange] = useState<RangeKey>('month');
 
   const today = todayISO();
   const monthPrefix = today.slice(0, 7);
+  const dailyRates = getEffectiveDailyRates(db.settings, today);
 
   const metrics = useMemo(() => {
     const validInvoices = db.invoices.filter((i) => i.status === 'issued');
@@ -239,35 +241,40 @@ export const DashboardPage: React.FC = () => {
         }
       />
 
-      {/* Current Gold Rates Strip */}
+      {/* Today's Metal Rates Strip — resets automatically each day; yesterday's price stays in history */}
       <Card>
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
           <div className="flex flex-wrap items-center gap-4">
             <span className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
-              Active Metal Rates
+              Today&apos;s Metal Rates
             </span>
-            {db.metalRates.length === 0 ? (
-              <span className="text-xs text-ink-secondary">
-                No rates configured yet. Enter today’s rates manually in Gold &amp; Silver Rates.
-              </span>
-            ) : (
-              [...db.metalRates]
-                .sort(
-                  (a, b) =>
-                    metalSortRank(a.metalType) - metalSortRank(b.metalType) ||
-                    b.ratePerGram - a.ratePerGram
-                )
-                .map((r) => (
-                  <div key={r.id} className="flex items-center gap-1.5 text-xs">
-                    <Badge tone={r.metalType === 'gold' ? 'gold' : r.metalType === 'silver' ? 'neutral' : 'info'}>
-                      {metalTypeLabel(r.metalType)}
-                    </Badge>
-                    <span className="font-medium text-ink-secondary">{r.qualityLabel}</span>
+            {dailyRates.hasRates ? (
+              <>
+                {dailyRates.goldRate > 0 && (
+                  <div className="flex items-center gap-1.5 text-xs">
+                    <Badge tone="gold">Gold</Badge>
+                    <span className="font-medium text-ink-secondary">Today&apos;s Rate</span>
                     <span className="font-bold text-ink tabular-nums">
-                      {formatINR(r.ratePerGram, { decimals: 0 })}/g
+                      {formatINR(dailyRates.goldRate, { decimals: 0 })}/g
                     </span>
                   </div>
-                ))
+                )}
+                {dailyRates.silverRate > 0 && (
+                  <div className="flex items-center gap-1.5 text-xs">
+                    <Badge tone="neutral">Silver</Badge>
+                    <span className="font-medium text-ink-secondary">Today&apos;s Rate</span>
+                    <span className="font-bold text-ink tabular-nums">
+                      {formatINR(dailyRates.silverRate, { decimals: 0 })}/g
+                    </span>
+                  </div>
+                )}
+              </>
+            ) : (
+              <span className="text-xs text-ink-secondary">
+                {dailyRates.expired
+                  ? "Yesterday's rates were reset and saved to Rate History. Enter today's rates in Gold & Silver Rates."
+                  : "No rates set for today. Enter today's rates in Gold & Silver Rates."}
+              </span>
             )}
           </div>
           <Button variant="ghost" size="sm" onClick={() => setActivePage('rates')}>

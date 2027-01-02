@@ -61,7 +61,7 @@ export const DailyRatesCard: React.FC<DailyRatesCardProps> = ({ compact = false 
   const handleDelete = () => {
     if (
       !window.confirm(
-        "Delete today's gold and silver rates? New items will fall back to the default (not set / ₹0) until fresh rates are entered."
+        "Delete today's gold and silver rates? They will be moved to Rate History and new items will fall back to the default (not set / ₹0) until fresh rates are entered."
       )
     ) {
       return;
@@ -71,7 +71,7 @@ export const DailyRatesCard: React.FC<DailyRatesCardProps> = ({ compact = false 
       toast.error(res.error || 'Could not delete daily rates.');
       return;
     }
-    toast.success("Today's daily rates deleted. Default (not set) restored.");
+    toast.success("Today's daily rates deleted and saved to Rate History. Default (not set) restored.");
   };
 
   return (
@@ -92,15 +92,16 @@ export const DailyRatesCard: React.FC<DailyRatesCardProps> = ({ compact = false 
           </div>
           {!compact && (
             <span className="text-[10.5px] text-ink-muted">
-              Auto-clears next day · Editable &amp; deletable anytime today
+              Auto-clears next day and archives to history · Editable &amp; deletable anytime today
             </span>
           )}
         </div>
 
         {effective.expired && (
           <div className="rounded-lg border border-warning/30 bg-warning-soft px-3 py-2 text-[11px] text-warning">
-            Previous day&apos;s rates expired automatically and fell back to the default.
-            Enter today&apos;s rates below if needed, or type a manual rate on each line item.
+            Previous day&apos;s rates expired automatically, were saved to Rate History, and fell
+            back to the default. Enter today&apos;s rates below if needed, or type a manual rate on
+            each line item.
           </div>
         )}
 
@@ -159,8 +160,9 @@ export const DailyRatesCard: React.FC<DailyRatesCardProps> = ({ compact = false 
         </form>
 
         <p className="text-[10.5px] leading-snug text-ink-muted">
-          Saved values are valid only for {today}. They automatically reset to default (not set) on the
-          next day, and updating/deleting them never alters already-issued invoices or receipts.
+          Saved values are valid only for {today}. On the next day (or when deleted) they reset to
+          default (not set) and yesterday&apos;s price is preserved in Rate History. Updating/deleting
+          them never alters already-issued invoices or receipts.
         </p>
       </CardBody>
     </Card>

@@ -80,6 +80,7 @@ import {
   verifyPassword,
 } from '@/lib/domain/security';
 import {
+  buildDailyRateHistoryEntries,
   isDailyRateExpired,
   toSafeRate,
   validateRateInput,
@@ -923,21 +924,35 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!isDailyRateExpired(dbRef.current.settings, today)) return;
     commit((prev) => {
       if (!isDailyRateExpired(prev.settings, today)) return prev;
+      const expiredDate = prev.settings.dailyRateDate || 'previous day';
+      const archivedAt = nowISO();
+      const archivedEntries = buildDailyRateHistoryEntries(prev.settings, {
+        fallbackDate: expiredDate,
+        remarks: `Yesterday's daily rate for ${expiredDate} — archived automatically when rates reset for ${today}.`,
+      }).map((entry) => ({
+        ...entry,
+        id: createId(),
+        metalRateId: `daily-${entry.metalType}-${entry.effectiveDate}`,
+        enteredBy: 'Daily Rate Auto-Reset',
+        updatedBy: 'Daily Rate Auto-Reset',
+        createdAt: archivedAt,
+      }));
       return {
         ...prev,
+        rateHistory: [...archivedEntries, ...prev.rateHistory],
         settings: {
           ...prev.settings,
           dailyGoldRate: 0,
           dailySilverRate: 0,
           dailyRateDate: today,
-          updatedAt: nowISO(),
+          updatedAt: archivedAt,
         },
         auditLogs: pushAudit(prev, {
           entityType: 'settings',
           entityId: prev.settings.id,
           entityLabel: prev.settings.shopName,
           action: 'expire',
-          summary: `Daily gold/silver rates for ${prev.settings.dailyRateDate} expired automatically and reset to default for ${today}.`,
+          summary: `Daily gold/silver rates for ${expiredDate} expired automatically, were saved to Rate History, and reset to default for ${today}.`,
         }),
       };
     });
@@ -1546,8 +1561,25 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         current.settings.dailyRateDate === stamp &&
         (toSafeRate(current.settings.dailyGoldRate) > 0 ||
           toSafeRate(current.settings.dailySilverRate) > 0);
+      const supersededEntries =
+        hadTodayRates &&
+        (toSafeRate(current.settings.dailyGoldRate) !== gold ||
+          toSafeRate(current.settings.dailySilverRate) !== silver)
+          ? buildDailyRateHistoryEntries(current.settings, {
+              fallbackDate: stamp,
+              remarks: `Previous daily rate for ${stamp} — superseded by an update on the same day.`,
+            }).map((entry) => ({
+              ...entry,
+              id: createId(),
+              metalRateId: `daily-${entry.metalType}-${entry.effectiveDate}`,
+              enteredBy: activeAdmin?.displayName ?? 'Admin 01',
+              updatedBy: activeAdmin?.displayName ?? 'Admin 01',
+              createdAt: nowISO(),
+            }))
+          : [];
       commit((prev) => ({
         ...prev,
+        rateHistory: [...supersededEntries, ...prev.rateHistory],
         settings: {
           ...prev.settings,
           dailyGoldRate: gold,
@@ -1579,23 +1611,38 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!hadRates) {
       return { ok: false, error: 'No daily rates are currently set.' };
     }
-    commit((prev) => ({
-      ...prev,
-      settings: {
-        ...prev.settings,
-        dailyGoldRate: 0,
-        dailySilverRate: 0,
-        dailyRateDate: stamp,
-        updatedAt: nowISO(),
-      },
-      auditLogs: pushAudit(prev, {
-        entityType: 'rate',
-        entityId: prev.settings.id,
-        entityLabel: 'Daily Gold & Silver Rates',
-        action: 'delete',
-        summary: `Deleted daily rates (Gold ₹${toSafeRate(prev.settings.dailyGoldRate).toLocaleString('en-IN')}/g, Silver ₹${toSafeRate(prev.settings.dailySilverRate).toLocaleString('en-IN')}/g). Future items fall back to default (0) until new rates are entered.`,
-      }),
-    }));
+    commit((prev) => {
+      const deletedAt = nowISO();
+      const archivedEntries = buildDailyRateHistoryEntries(prev.settings, {
+        fallbackDate: stamp,
+        remarks: `Deleted from daily rates on ${stamp} — preserved in Rate History.`,
+      }).map((entry) => ({
+        ...entry,
+        id: createId(),
+        metalRateId: `daily-${entry.metalType}-${entry.effectiveDate}`,
+        enteredBy: activeAdmin?.displayName ?? 'Admin 01',
+        updatedBy: activeAdmin?.displayName ?? 'Admin 01',
+        createdAt: deletedAt,
+      }));
+      return {
+        ...prev,
+        rateHistory: [...archivedEntries, ...prev.rateHistory],
+        settings: {
+          ...prev.settings,
+          dailyGoldRate: 0,
+          dailySilverRate: 0,
+          dailyRateDate: stamp,
+          updatedAt: deletedAt,
+        },
+        auditLogs: pushAudit(prev, {
+          entityType: 'rate',
+          entityId: prev.settings.id,
+          entityLabel: 'Daily Gold & Silver Rates',
+          action: 'delete',
+          summary: `Deleted daily rates (Gold ₹${toSafeRate(prev.settings.dailyGoldRate).toLocaleString('en-IN')}/g, Silver ₹${toSafeRate(prev.settings.dailySilverRate).toLocaleString('en-IN')}/g) and archived them to Rate History. Future items fall back to default (0) until new rates are entered.`,
+        }),
+      };
+    });
     return { ok: true };
   }, [commit, activeAdmin, hasPermission]);
 

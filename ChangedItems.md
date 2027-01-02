@@ -1,5 +1,16 @@
 # ChangedItems.md — R.JewelleryShopCRM (APTS Jewellers)
 
+## Fix QR Bill Link (Live PDF Endpoint + Localhost QR URL) (2027-01-02)
+
+- **Fixed scanned QR showing inaccessible page / 500 error**: moved the embedded Bastliga One font data used by `api/bill.ts` inside `api/` (`api/_bastligaFont.ts`) so the Vercel serverless function bundles cleanly; the previous cross-folder import caused `FUNCTION_INVOCATION_FAILED` on `/bill/<token>.pdf`.
+- **QR codes printed from localhost now use the deployed public URL** (`https://atps-kappa.vercel.app`) instead of `http://localhost:5173`, so phone scans work when printing while developing locally. Explicit Settings → Public Portal / LAN URL still overrides, and normal deployed/custom domains keep using their own origin.
+- Verified the live `/bill/<token>.pdf` endpoint returns `application/pdf` (HTTP 200) after deployment.
+
+### Files modified
+- `api/bill.ts`, `api/_bastligaFont.ts` (new), `src/lib/domain/qr.ts`, `ChangedItems.md`
+
+---
+
 ## Receipt/Invoice Print Cleanup, Print Parity, Alignment & 4K Deity Artwork (2027-01-02)
 
 - **Print now matches the on-screen preview exactly**: the print stylesheet no longer re-flows the sheet with `width: 100% + zoom` or print-only padding overrides. The sheet is locked to the same 210 mm design width as the preview and uniformly scaled (`zoom: 0.942857`) into the 198 mm printable area (A5 locked to 148 mm). Column widths, line wrapping, card positions and bottom-section alignment are now identical in screen preview and printed PDF (verified max relative drift ≈ 0.00015 of sheet width).

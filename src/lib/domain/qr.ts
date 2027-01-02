@@ -29,10 +29,26 @@ export function generateOpaqueQrToken(byteLength = 24): string {
  * Build the Digital Invoice QR URL pointing DIRECTLY to a real binary PDF endpoint.
  * Scanning opens `application/pdf` directly on the phone — NEVER the CRM website or dashboard.
  */
+const PUBLIC_FALLBACK_ORIGIN = 'https://atps-kappa.vercel.app';
+
 export function buildDigitalInvoiceQrUrl(token: string, origin?: string): string {
-  const base = (
-    origin ?? (typeof window !== 'undefined' ? window.location.origin : 'https://atps-kappa.vercel.app')
-  ).replace(/\/+$/, '');
+  const configured = origin?.trim();
+  let base = configured;
+  if (!base) {
+    if (typeof window === 'undefined') {
+      base = PUBLIC_FALLBACK_ORIGIN;
+    } else {
+      const host = window.location.hostname;
+      const isLocal =
+        host === 'localhost' ||
+        host === '0.0.0.0' ||
+        host === '::1' ||
+        host === '[::1]' ||
+        /^127\./.test(host);
+      base = isLocal ? PUBLIC_FALLBACK_ORIGIN : window.location.origin;
+    }
+  }
+  base = base.replace(/\/+$/, '');
   return `${base}/bill/${encodeURIComponent(token)}.pdf`;
 }
 

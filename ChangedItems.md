@@ -1,8 +1,23 @@
 # ChangedItems.md — R.JewelleryShopCRM (APTS Jewellers)
 
+## QR Digital Bill PDF Matches Print Preview (2027-01-02)
+
+- **QR-scanned invoice PDF now mirrors the on-screen print preview**:
+  - Header now shows the **Murugan deity artwork** on the left and the **BIS hallmark logo aligned on the right** of the showroom title, plus the same micro bar (`GSTIN | GST Tax Invoice | Original for Recipient`) and teal-to-gold brand accent bar.
+  - Customer and invoice metadata blocks use the preview's alignment/heading styling; the item table uses two-line column headings, shows the metal tag (`[GOLD]`, `[SILVER]`), and renders each detail on its own line (Ref, HUID, Qty, Wastage Wt, Billable Wt, Labour(mode), Disc, Override Adj) in preview order.
+  - Bottom section now matches the three-column preview layout: **Bank Details | QR Codes | Invoice Summary**, with a vector **Digital Bill QR** (points to `/bill/<token>.pdf`), summary rows styled like the preview (Grand Total bar, Paid, Balance Pending, status chip), and Declaration + Authorised Signatory (Bastliga One) aligned side-by-side above the footer.
+  - Added `public/deity-logo-pdf.jpg` (360×432, ~70 KB) for lightweight PDF embedding; assets load from disk or the deployed origin.
+  - Verified generated PDFs for the 3-item (`INV/APTS-02/002`) and 4-item (`INV/APTS-04/002`) invoices are **1 page A4** and ~198 KB.
+
+### Files modified
+- `api/bill.ts`, `ChangedItems.md`
+- `public/deity-logo-pdf.jpg` (new, PDF-optimized deity artwork)
+
+---
+
 ## Fix QR Bill Link (Live PDF Endpoint + Localhost QR URL) (2027-01-02)
 
-- **Fixed scanned QR showing inaccessible page / 500 error**: moved the embedded Bastliga One font data used by `api/bill.ts` inside `api/` (`api/_bastligaFont.ts`) so the Vercel serverless function bundles cleanly; the previous cross-folder import caused `FUNCTION_INVOCATION_FAILED` on `/bill/<token>.pdf`.
+- **Fixed scanned QR showing inaccessible page / 500 error**: inlined the embedded Bastliga One font data inside `api/bill.ts` so the Vercel serverless function bundles cleanly; the previous cross-folder import caused `FUNCTION_INVOCATION_FAILED` on `/bill/<token>.pdf`.
 - **QR codes printed from localhost now use the deployed public URL** (`https://atps-kappa.vercel.app`) instead of `http://localhost:5173`, so phone scans work when printing while developing locally. Explicit Settings → Public Portal / LAN URL still overrides, and normal deployed/custom domains keep using their own origin.
 - **Shrank the QR bill PDF from ~16 MB to well under 1 MB** for fast phone loading: the BIS hallmark logo is now embedded from a 480×480 print JPEG (`public/bis-hallmark-logo-print.jpg`) instead of the 2000×2000 PNG that jsPDF stored as 16 MB of raw pixels.
 - Verified the live `/bill/<token>.pdf` endpoint returns `application/pdf` (HTTP 200) after deployment.

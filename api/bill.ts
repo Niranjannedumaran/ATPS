@@ -1,4 +1,5 @@
 import { jsPDF } from 'jspdf';
+import QRCode from 'qrcode';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -124,6 +125,9 @@ interface InvoiceLike {
     ifscCode?: string;
     branch?: string;
     upiId?: string;
+    email?: string;
+    state?: string;
+    stateCode?: string;
   };
   items?: InvoiceItemLike[];
 }
@@ -140,6 +144,16 @@ interface SettingsLike {
   tagline?: string;
   termsAndConditions?: string;
   phone?: string;
+  secondaryPhone?: string;
+  email?: string;
+  address?: string;
+  city?: string;
+  pincode?: string;
+  publicPortalUrl?: string;
+  digitalPortalEnabled?: boolean;
+  customerQrEnabled?: boolean;
+  contactQrEnabled?: boolean;
+  upiQrEnabled?: boolean;
 }
 
 const DEFAULT_SUPABASE_URL = 'https://uuglbqpqotmbpvoewvaf.supabase.co';
@@ -239,37 +253,108 @@ function amountToWords(amount: number): string {
   return `${prefix}Rupees ${body} Only`;
 }
 
-let cachedHallmarkDataUrl: string | null = null;
+const assetDataUrlCache = new Map<string, string | null>();
 
-async function loadHallmarkLogoDataUrl(origin: string): Promise<string | null> {
-  if (cachedHallmarkDataUrl) return cachedHallmarkDataUrl;
+async function loadPublicJpegDataUrl(origin: string, fileName: string): Promise<string | null> {
+  if (assetDataUrlCache.has(fileName)) return assetDataUrlCache.get(fileName) ?? null;
   try {
-    const diskPath = path.join(process.cwd(), 'public', 'bis-hallmark-logo-print.jpg');
+    const diskPath = path.join(process.cwd(), 'public', fileName);
     if (fs.existsSync(diskPath)) {
       const buf = fs.readFileSync(diskPath);
-      cachedHallmarkDataUrl = `data:image/jpeg;base64,${buf.toString('base64')}`;
-      return cachedHallmarkDataUrl;
+      const dataUrl = `data:image/jpeg;base64,${buf.toString('base64')}`;
+      assetDataUrlCache.set(fileName, dataUrl);
+      return dataUrl;
     }
   } catch {
     // Fall back to HTTP fetch from deployed origin
   }
   try {
-    const res = await fetch(`${origin}/bis-hallmark-logo-print.jpg`);
+    const res = await fetch(`${origin}/${fileName}`);
     if (res.ok) {
       const arr = await res.arrayBuffer();
-      cachedHallmarkDataUrl = `data:image/jpeg;base64,${Buffer.from(arr).toString('base64')}`;
-      return cachedHallmarkDataUrl;
+      const dataUrl = `data:image/jpeg;base64,${Buffer.from(arr).toString('base64')}`;
+      assetDataUrlCache.set(fileName, dataUrl);
+      return dataUrl;
     }
   } catch {
     // Ignore if unreachable
   }
+  assetDataUrlCache.set(fileName, null);
   return null;
+}
+
+function loadHallmarkLogoDataUrl(origin: string): Promise<string | null> {
+  return loadPublicJpegDataUrl(origin, 'bis-hallmark-logo-print.jpg');
+}
+
+function buildUpiPaymentUri(params: {
+  upiId: string;
+  payeeName: string;
+  amount?: number;
+  transactionNote?: string;
+}): string {
+  const pa = params.upiId.trim();
+  if (!pa) return '';
+  const query = new URLSearchParams({
+    pa,
+    pn: params.payeeName.trim() || 'APTS JEWELLERS',
+    cu: 'INR',
+  });
+  if (params.amount && params.amount > 0) query.set('am', params.amount.toFixed(2));
+  if (params.transactionNote) query.set('tn', params.transactionNote.slice(0, 50));
+  return `upi://pay?${query.toString()}`;
+}
+
+function buildShopVCard(params: {
+  shopName: string;
+  phone: string;
+  secondaryPhone?: string;
+  email?: string;
+  address?: string;
+}): string {
+  const lines = ['BEGIN:VCARD', 'VERSION:3.0', `FN:${params.shopName}`, `ORG:${params.shopName}`];
+  if (params.phone) lines.push(`TEL;TYPE=CELL,VOICE:${params.phone}`);
+  if (params.secondaryPhone) lines.push(`TEL;TYPE=WORK,VOICE:${params.secondaryPhone}`);
+  if (params.email) lines.push(`EMAIL:${params.email}`);
+  if (params.address) lines.push(`ADR;TYPE=WORK:;;${params.address};;;;`);
+  lines.push('END:VCARD');
+  return lines.join('\r\n');
+}
+
+/** Draw a crisp vector QR code directly in the PDF (no raster bloat). */
+function drawQrCode(doc: jsPDF, value: string, x: number, y: number, size: number): void {
+  const qr = QRCode.create(value, { errorCorrectionLevel: 'M' });
+  const modules = qr.modules;
+  const count = modules.size;
+  const quiet = 2;
+  const cell = size / (count + quiet * 2);
+  doc.setFillColor(255, 255, 255);
+  doc.rect(x, y, size, size, 'F');
+  doc.setDrawColor(203, 213, 225);
+  doc.setLineWidth(0.2);
+  doc.rect(x, y, size, size);
+  doc.setFillColor(0, 0, 0);
+  for (let row = 0; row < count; row += 1) {
+    for (let col = 0; col < count; col += 1) {
+      if (modules.get(row, col)) {
+        doc.rect(
+          x + (col + quiet) * cell,
+          y + (row + quiet) * cell,
+          cell + 0.02,
+          cell + 0.02,
+          'F'
+        );
+      }
+    }
+  }
 }
 
 export function buildPdfBuffer(
   invoice: InvoiceLike,
   settings: SettingsLike,
-  hallmarkDataUrl: string | null
+  hallmarkDataUrl: string | null,
+  deityDataUrl: string | null = null,
+  digitalQrUrl: string = ''
 ): Buffer {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   doc.addFileToVFS('BastligaOne-Regular.ttf', BASTLIGA_ONE_TTF_BASE64);
@@ -299,26 +384,58 @@ export function buildPdfBuffer(
     );
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(100, 116, 139);
-    doc.text('Digital PDF Copy', rightEdge, y, { align: 'right' });
+    doc.text('Original for Recipient', rightEdge, y, { align: 'right' });
     y += 2.4;
     doc.setDrawColor(226, 232, 240);
     doc.setLineWidth(0.25);
     doc.line(margin, y, rightEdge, y);
   };
 
-  // Brand accent bars
-  doc.setFillColor(12, 59, 78);
-  doc.rect(margin - 2, 8, contentW + 4, 1.8, 'F');
-  doc.setFillColor(197, 160, 89);
-  doc.rect(margin - 2, 9.8, contentW + 4, 0.4, 'F');
+  // Brand accent bars (teal centre into gold edge, matching the preview)
+  const barSteps = 24;
+  const barX = margin - 2;
+  const barW = contentW + 4;
+  for (let i = 0; i < barSteps; i += 1) {
+    const t = i / (barSteps - 1);
+    const from = { r: 12, g: 59, b: 78 };
+    const via = { r: 21, g: 88, b: 115 };
+    const to = { r: 197, g: 160, b: 89 };
+    const mix = (a: number, b: number, k: number) => Math.round(a + (b - a) * k);
+    let r: number;
+    let g: number;
+    let b: number;
+    if (t < 0.55) {
+      const k = t / 0.55;
+      r = mix(from.r, via.r, k);
+      g = mix(from.g, via.g, k);
+      b = mix(from.b, via.b, k);
+    } else {
+      const k = (t - 0.55) / 0.45;
+      r = mix(via.r, to.r, k);
+      g = mix(via.g, to.g, k);
+      b = mix(via.b, to.b, k);
+    }
+    doc.setFillColor(r, g, b);
+    doc.rect(barX + (barW * i) / barSteps, 8, barW / barSteps + 0.15, 1.8, 'F');
+  }
   y = 16;
   drawMicroHeader();
 
-  // Showroom header
-  y += 8.5;
+  // Showroom header flanked by Deity artwork (left) and BIS Hallmark (right)
+  y += 8.8;
+  if (deityDataUrl) {
+    try {
+      doc.addImage(deityDataUrl, 'JPEG', margin, 19.8, 14.4, 17.3);
+      doc.setDrawColor(197, 160, 89);
+      doc.setLineWidth(0.25);
+      doc.roundedRect(margin, 19.8, 14.4, 17.3, 1.2, 1.2);
+    } catch {
+      // Skip artwork only if decoding fails
+    }
+  }
   if (hallmarkDataUrl) {
     try {
-      doc.addImage(hallmarkDataUrl, 'JPEG', rightEdge - 17, 15, 16, 14.5);
+      doc.addImage(hallmarkDataUrl, 'JPEG', rightEdge - 15.5, 21.8, 15.5, 13.5);
     } catch {
       // Skip image only if decoding fails
     }
@@ -345,7 +462,7 @@ export function buildPdfBuffer(
   y += 3.6;
   doc.text(phoneLine, pageW / 2, y, { align: 'center' });
 
-  y += 3.4;
+  y += 3.8;
   doc.setDrawColor(203, 213, 225);
   doc.setLineWidth(0.35);
   doc.line(margin, y, rightEdge, y);
@@ -422,7 +539,6 @@ export function buildPdfBuffer(
 
   // Right metadata column
   const rx = 122;
-  let ry = metaTop;
   const metaRows: Array<[string, string]> = [
     ['Invoice No', nilIfBlank(invoice.invoiceNumber)],
     ['Date', fmtDate(invoice.invoiceDate)],
@@ -438,26 +554,28 @@ export function buildPdfBuffer(
     ['Ref Estimate', nilIfBlank(invoice.sourceEstimateNumber)],
   ];
 
-  // Card background for meta
-  const metaCardTop = metaTop - 2;
-  const metaCardH = metaRows.length * 4 + 3;
-  doc.setFillColor(250, 250, 249);
-  doc.rect(rx - 3, metaCardTop, rightEdge - (rx - 3), metaCardH, 'F');
-  doc.setDrawColor(226, 232, 240);
-  doc.rect(rx - 3, metaCardTop, rightEdge - (rx - 3), metaCardH);
-
+  // Invoice metadata table (clean ruled rows, matching the print preview)
+  doc.setFontSize(6.9);
+  doc.setFont('helvetica', 'bold');
+  doc.setTextColor(12, 59, 78);
+  doc.text('INVOICE DETAILS', rx, metaTop);
+  let rowTop = metaTop + 1.5;
   doc.setFontSize(7.4);
   for (const [label, val] of metaRows) {
-    doc.setFont('helvetica', 'bold');
+    doc.setDrawColor(241, 245, 249);
+    doc.setLineWidth(0.15);
+    doc.line(rx, rowTop, rightEdge, rowTop);
+    doc.setFont('helvetica', label === 'Invoice No' ? 'bold' : 'normal');
     doc.setTextColor(100, 116, 139);
-    doc.text(label, rx, ry);
-    doc.setFont('helvetica', 'normal');
-    doc.setTextColor(label === 'Invoice No' ? 12 : 15, label === 'Invoice No' ? 59 : 23, label === 'Invoice No' ? 78 : 42);
-    doc.text(`: ${truncateToWidth(doc, val, 48)}`, rx + 23, ry);
-    ry += 4;
+    doc.text(label, rx, rowTop + 3.2);
+    doc.setTextColor(15, 23, 42);
+    doc.text(`: ${truncateToWidth(doc, val, 48)}`, rx + 23, rowTop + 3.2);
+    rowTop += 3.9;
   }
+  doc.setDrawColor(241, 245, 249);
+  doc.line(rx, rowTop, rightEdge, rowTop);
 
-  y = Math.max(y + 2, metaCardTop + metaCardH + 4);
+  y = Math.max(y + 2, rowTop + 3.2);
 
   // Table column boundaries (13 columns across 186mm)
   const bounds = [12, 17, 61, 72, 84, 95, 106, 118, 130, 143, 157, 166, 180, 198];
@@ -465,45 +583,84 @@ export function buildPdfBuffer(
 
   const drawTableHeader = () => {
     doc.setFillColor(12, 59, 78);
-    doc.rect(margin, y, contentW, 7.5, 'F');
+    doc.rect(margin, y, contentW, 10.2, 'F');
     doc.setFillColor(197, 160, 89);
-    doc.rect(margin, y + 7.5, contentW, 0.5, 'F');
+    doc.rect(margin, y + 10.2, contentW, 0.5, 'F');
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(6.1);
     doc.setTextColor(255, 255, 255);
-    const headers: Array<[string, 'left' | 'center' | 'right']> = [
-      ['#', 'center'],
-      ['NAME OF PRODUCT / DESCRIPTION', 'left'],
-      ['HSN', 'center'],
-      ['PURITY', 'center'],
-      ['GRS WT', 'right'],
-      ['STONE', 'right'],
-      ['NET WT', 'right'],
-      ['RATE/G', 'right'],
-      ['MKNG', 'right'],
-      ['TAXABLE', 'right'],
-      ['GST%', 'center'],
-      ['GST AMT', 'right'],
-      ['TOTAL', 'right'],
+    const headers: Array<[string, string, 'left' | 'center' | 'right']> = [
+      ['#', '', 'center'],
+      ['NAME OF PRODUCT / DESCRIPTION', '', 'left'],
+      ['HSN', '(Code)', 'center'],
+      ['PURITY', '(Quality)', 'center'],
+      ['GRS. WT', '(Total g)', 'right'],
+      ['STONE', '(Wt g)', 'right'],
+      ['NET WT', '(Metal g)', 'right'],
+      ['RATE/G', '', 'right'],
+      ['MKG. CHG.', '(Wast./Lab.)', 'right'],
+      ['TAXABLE', '', 'right'],
+      ['GST%', '', 'center'],
+      ['GST AMT', '', 'right'],
+      ['TOTAL', '', 'right'],
     ];
-    headers.forEach(([label, align], i) => {
+    headers.forEach(([label, sub, align], i) => {
       const x =
         align === 'left'
           ? col(i) + 1.4
           : align === 'right'
           ? col(i + 1) - 1.4
           : (col(i) + col(i + 1)) / 2;
-      doc.text(label, x, y + 4.8, { align });
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(5.5);
+      doc.setTextColor(255, 255, 255);
+      const isLong = label === 'NAME OF PRODUCT / DESCRIPTION';
+      const mainLabel = isLong ? 'Name of Product /' : label;
+      doc.text(mainLabel, x, y + (isLong ? 4 : sub ? 4 : 5.8), { align });
+      if (isLong) {
+        doc.text('Description', x, y + 6.7, { align });
+      }
+      if (sub) {
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(4.8);
+        doc.setTextColor(203, 213, 225);
+        doc.text(sub, x, y + 7.7, { align });
+      }
     });
-    y += 8.2;
+    y += 10.9;
   };
 
   drawTableHeader();
 
   const items = invoice.items ?? [];
   items.forEach((it, idx) => {
-    const rowH = 10.5;
-    if (y + rowH > 252) {
+    // Each secondary detail sits on its own line, in the same order as the preview.
+    const detailLines: string[] = [];
+    if (it.customerItemRef) detailLines.push(`Ref: ${it.customerItemRef}`);
+    if (it.huid && it.huid.trim()) detailLines.push(`HUID: ${it.huid.trim()}`);
+    if (typeof it.quantity === 'number' && it.quantity > 0) {
+      detailLines.push(`Qty: ${qtyDisplay(it.quantity)}`);
+    }
+    if ((it.computed?.wastageWeight ?? 0) > 0) {
+      detailLines.push(
+        `Wastage Wt: ${Number(it.computed?.wastageWeight ?? 0).toFixed(3)} g`,
+        `Billable Wt: ${Number(it.computed?.billableWeight ?? 0).toFixed(3)} g`
+      );
+    }
+    const labourAmt = Math.round(Number(it.computed?.labour ?? 0)).toLocaleString('en-IN');
+    detailLines.push(`Labour(${it.labourMode ?? 'flat'}): Rs. ${labourAmt}`);
+    if ((it.discount ?? 0) > 0) {
+      detailLines.push(
+        `Disc: Rs. ${Math.round(Number(it.discount ?? 0)).toLocaleString('en-IN')}`
+      );
+    }
+    if (it.useManualOverride) {
+      detailLines.push(
+        `Override Adj: Rs. ${Math.round(Number(it.computed?.overrideAdjustment ?? 0)).toLocaleString('en-IN')}`
+      );
+    }
+    const rowH = Math.max(10.8, 7 + detailLines.length * 2.35);
+    if (y + rowH > 250) {
       doc.addPage();
       y = 16;
       drawTableHeader();
@@ -516,28 +673,16 @@ export function buildPdfBuffer(
 
     doc.text(String(idx + 1), (col(0) + col(1)) / 2, y + 4.2, { align: 'center' });
     doc.setFont('helvetica', 'bold');
-    doc.text(truncateToWidth(doc, nilIfBlank(it.description), 41), col(1) + 1.4, y + 4.2);
+    const itemTitle = `${nilIfBlank(it.description)}${
+      it.metalType ? `  [${String(it.metalType).toUpperCase()}]` : ''
+    }`;
+    doc.text(truncateToWidth(doc, itemTitle, 41), col(1) + 1.4, y + 4.1);
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(5.7);
+    doc.setFontSize(5.5);
     doc.setTextColor(100, 116, 139);
-    const subParts: string[] = [];
-    if (it.customerItemRef) subParts.push(`Ref:${it.customerItemRef}`);
-    if (it.huid && it.huid.trim()) subParts.push(`HUID:${it.huid.trim()}`);
-    if (typeof it.quantity === 'number' && it.quantity > 0) {
-      subParts.push(`Qty:${qtyDisplay(it.quantity)}`);
-    }
-    if ((it.computed?.wastageWeight ?? 0) > 0) {
-      subParts.push(
-        `Wastage Wt:${Number(it.computed?.wastageWeight ?? 0).toFixed(3)}g`,
-        `Billable Wt:${Number(it.computed?.billableWeight ?? 0).toFixed(3)}g`
-      );
-    }
-    subParts.push(`Labour(${it.labourMode ?? 'flat'}):${Math.round(it.computed?.labour ?? 0)}`);
-    if ((it.discount ?? 0) > 0) subParts.push(`Disc:${Math.round(it.discount ?? 0)}`);
-    if (it.useManualOverride) subParts.push('Override');
-    if (subParts.length > 0) {
-      doc.text(truncateToWidth(doc, subParts.join('  '), 41), col(1) + 1.4, y + 8.1);
-    }
+    detailLines.forEach((line, lineIdx) => {
+      doc.text(truncateToWidth(doc, line, 41), col(1) + 1.4, y + 6.7 + lineIdx * 2.35);
+    });
 
     doc.setFontSize(6.8);
     doc.setTextColor(15, 23, 42);
@@ -685,28 +830,34 @@ export function buildPdfBuffer(
   );
   y += 9.5;
 
-  // Bottom split: bank details | totals box
-  if (y > 212) {
+  // Bottom split: Bank Details | QR Codes | Invoice Summary (matches preview)
+  if (y > 200) {
     doc.addPage();
     y = 18;
   }
-  const boxX = 118;
+  const bottomTop = y;
+  const bankX = margin;
+  const bankW = 52;
+  const qrX = bankX + bankW + 4;
+  const qrW = 42;
+  const boxX = qrX + qrW + 4;
   const boxW = rightEdge - boxX;
-  const totalsStartY = y;
-
-  // Bank details card (left)
-  const bankCardH = 33;
-  doc.setFillColor(250, 250, 249);
-  doc.rect(margin, y, boxX - margin - 4, bankCardH, 'F');
-  doc.setDrawColor(226, 232, 240);
-  doc.rect(margin, y, boxX - margin - 4, bankCardH);
+  const headingY = bottomTop + 3;
+  const cardTop = bottomTop + 5;
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7);
+  doc.setFontSize(6.9);
   doc.setTextColor(12, 59, 78);
-  doc.text('BANK DETAILS', margin + 2.5, y + 4.3);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.1);
+  doc.text('BANK DETAILS', bankX, headingY);
+  doc.text('INVOICE SUMMARY', boxX, headingY);
+
+  // Bank details card (left)
+  const bankCardH = 30;
+  doc.setFillColor(255, 255, 255);
+  doc.rect(bankX, cardTop, bankW, bankCardH, 'F');
+  doc.setDrawColor(226, 232, 240);
+  doc.setLineWidth(0.2);
+  doc.rect(bankX, cardTop, bankW, bankCardH);
   const bankRows: Array<[string, string]> = [
     ['Bank', nilIfBlank(shop.bankName)],
     ['A/C No', nilIfBlank(shop.accountNumber)],
@@ -714,82 +865,226 @@ export function buildPdfBuffer(
     ['Branch', nilIfBlank(shop.branch)],
     ['UPI ID', nilIfBlank(shop.upiId)],
   ];
+  doc.setFontSize(7.1);
   bankRows.forEach(([label, val], i) => {
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(100, 116, 139);
-    doc.text(`${label}:`, margin + 2.5, y + 9 + i * 4.2);
+    const baseY = cardTop + 5.4 + i * 4.4;
     doc.setFont('helvetica', 'normal');
+    doc.setTextColor(100, 116, 139);
+    doc.text(label, bankX + 2.4, baseY);
+    doc.setFont('helvetica', 'bold');
     doc.setTextColor(15, 23, 42);
-    doc.text(truncateToWidth(doc, val, 46), margin + 16, y + 9 + i * 4.2);
+    doc.text(truncateToWidth(doc, val, bankW - 18), bankX + 15.5, baseY);
   });
 
-  // Discounts are already netted into taxableSubtotal; only after-GST exchange is
-  // shown as a separate deduction row so the totals column reconciles.
-  const rows: Array<[string, string, boolean?]> = [];
-  rows.push(['Taxable Amount', fmtRs(invoice.taxableSubtotal)]);
+  // QR codes (middle): Digital Bill, optional UPI payment and save-contact
+  const qrItems: Array<{ label: string; sublabel: string; value: string }> = [];
+  if (
+    settings.digitalPortalEnabled !== false &&
+    settings.customerQrEnabled !== false &&
+    digitalQrUrl
+  ) {
+    qrItems.push({ label: 'DIGITAL BILL', sublabel: 'Instant PDF', value: digitalQrUrl });
+  }
+  const upiUri =
+    settings.upiQrEnabled !== false && shop.upiId
+      ? buildUpiPaymentUri({
+          upiId: shop.upiId,
+          payeeName: shopName,
+          amount: Number(invoice.balanceDue ?? 0) > 0 ? Number(invoice.balanceDue) : undefined,
+          transactionNote: invoice.invoiceNumber,
+        })
+      : '';
+  if (upiUri) {
+    qrItems.push({ label: 'SCAN TO PAY', sublabel: shop.upiId || '', value: upiUri });
+  }
+  if (settings.contactQrEnabled) {
+    const vcard = buildShopVCard({
+      shopName,
+      phone: shop.phone || settings.phone || '',
+      secondaryPhone: settings.secondaryPhone || shop.phone,
+      email: shop.email || settings.email,
+      address:
+        shop.address ||
+        [settings.address, settings.city, settings.pincode].filter(Boolean).join(', '),
+    });
+    qrItems.push({ label: 'SAVE CONTACT', sublabel: '', value: vcard });
+  }
+
+  let qrBottom = cardTop;
+  const drawQrItem = (
+    item: { label: string; sublabel: string; value: string },
+    centerX: number,
+    topY: number,
+    size: number
+  ): number => {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(5.6);
+    doc.setTextColor(12, 59, 78);
+    doc.text(item.label, centerX, topY + 2.4, { align: 'center' });
+    drawQrCode(doc, item.value, centerX - size / 2, topY + 4.2, size);
+    if (item.sublabel) {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(5.1);
+      doc.setTextColor(100, 116, 139);
+      doc.text(
+        truncateToWidth(doc, item.sublabel, size + 2),
+        centerX,
+        topY + 4.2 + size + 2.5,
+        { align: 'center' }
+      );
+    }
+    return topY + 4.2 + size + (item.sublabel ? 4.2 : 1.5);
+  };
+  if (qrItems.length === 1) {
+    qrBottom = drawQrItem(qrItems[0], qrX + qrW / 2, bottomTop, 23);
+  } else if (qrItems.length >= 2) {
+    const topSize = qrItems.length === 2 ? 18 : 17;
+    const c1 = qrX + qrW * 0.27;
+    const c2 = qrX + qrW * 0.73;
+    qrBottom = Math.max(
+      drawQrItem(qrItems[0], c1, bottomTop, topSize),
+      drawQrItem(qrItems[1], c2, bottomTop, topSize)
+    );
+    if (qrItems[2]) {
+      qrBottom = drawQrItem(qrItems[2], qrX + qrW / 2, bottomTop + 28, 16);
+    }
+  }
+
+  // Invoice summary card (right)
+  const summaryRows: Array<{
+    label: string;
+    value: string;
+    kind: 'normal' | 'grand' | 'paid' | 'balance' | 'muted';
+  }> = [];
+  summaryRows.push({ label: 'Taxable Amount', value: fmtRs(invoice.taxableSubtotal), kind: 'normal' });
   if (invoice.supplyType === 'intra_state') {
-    rows.push(['CGST', fmtRs(invoice.cgstTotal)]);
-    rows.push(['SGST', fmtRs(invoice.sgstTotal)]);
+    summaryRows.push({ label: 'CGST', value: fmtRs(invoice.cgstTotal), kind: 'normal' });
+    summaryRows.push({ label: 'SGST', value: fmtRs(invoice.sgstTotal), kind: 'normal' });
   } else {
-    rows.push(['IGST', fmtRs(invoice.igstTotal)]);
+    summaryRows.push({ label: 'IGST', value: fmtRs(invoice.igstTotal), kind: 'normal' });
   }
   if (
     invoice.exchange?.enabled &&
     (invoice.exchange.taxTreatment ?? 'after_gst') !== 'before_gst'
   ) {
-    rows.push(['Old Gold Exchange', `-${fmtRs(invoice.exchange.assessedValue)}`]);
+    summaryRows.push({
+      label: 'Old Gold Exchange',
+      value: `-${fmtRs(invoice.exchange.assessedValue)}`,
+      kind: 'muted',
+    });
   }
-  if (Number(invoice.roundOff ?? 0) !== 0) rows.push(['Round Off', fmtRs(invoice.roundOff)]);
-  rows.push(['Grand Total', fmtRs(invoice.grandTotal), true]);
-  rows.push(['Paid', fmtRs(invoice.paidAmount)]);
-  rows.push(['Balance Due', fmtRs(invoice.balanceDue)]);
-
-  rows.forEach(([lbl, val, isBold]) => {
-    const h = isBold ? 7.5 : 6;
-    if (isBold) {
-      doc.setFillColor(12, 59, 78);
-      doc.rect(boxX, y, boxW, h, 'F');
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(8.6);
-      doc.setTextColor(255, 255, 255);
-    } else {
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(7.6);
-      doc.setTextColor(15, 23, 42);
-      doc.setDrawColor(226, 232, 240);
-      doc.setLineWidth(0.2);
-      doc.line(boxX, y + h, rightEdge, y + h);
-    }
-    doc.text(lbl, boxX + 2.5, y + (isBold ? 5 : 4.1));
-    doc.text(val, rightEdge - 2.5, y + (isBold ? 5 : 4.1), { align: 'right' });
-    y += h;
+  if (Number(invoice.roundOff ?? 0) !== 0) {
+    summaryRows.push({ label: 'Round Off', value: fmtRs(invoice.roundOff), kind: 'normal' });
+  }
+  summaryRows.push({ label: 'Grand Total', value: fmtRs(invoice.grandTotal), kind: 'grand' });
+  summaryRows.push({ label: 'Paid', value: fmtRs(invoice.paidAmount), kind: 'paid' });
+  summaryRows.push({
+    label: 'Balance Pending',
+    value: fmtRs(invoice.balanceDue),
+    kind: 'balance',
   });
 
-  // Terms on left under the bank card
-  const termsY = Math.max(totalsStartY + bankCardH + 6, y - 18);
-  if (termsY > 258) {
-    doc.addPage();
-    y = 20;
+  const statusLabel =
+    invoice.status === 'cancelled'
+      ? 'CANCELLED'
+      : Number(invoice.balanceDue ?? 0) <= 0.001
+      ? 'PAID'
+      : Number(invoice.paidAmount ?? 0) > 0
+      ? 'PARTIALLY PAID'
+      : 'UNPAID';
+  const statusH = 5.4;
+  const rowsH = summaryRows.reduce((total, r) => total + (r.kind === 'grand' ? 8.5 : 5.8), 0);
+  const summaryH = rowsH + statusH;
+  doc.setFillColor(255, 255, 255);
+  doc.rect(boxX, cardTop, boxW, summaryH, 'F');
+  let sy = cardTop;
+  for (const row of summaryRows) {
+    const isGrand = row.kind === 'grand';
+    const h = isGrand ? 8.5 : 5.8;
+    if (isGrand) {
+      doc.setFillColor(12, 59, 78);
+      doc.rect(boxX, sy, boxW, h, 'F');
+      doc.setFillColor(197, 160, 89);
+      doc.rect(boxX, sy, boxW, 0.5, 'F');
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7.6);
+      doc.setTextColor(255, 255, 255);
+      doc.text(row.label.toUpperCase(), boxX + 2.5, sy + 5.5);
+      doc.setFontSize(9.2);
+      doc.setTextColor(242, 220, 166);
+      doc.text(row.value, rightEdge - 2.5, sy + 5.5, { align: 'right' });
+    } else {
+      const isPaid = row.kind === 'paid';
+      const isBalance = row.kind === 'balance';
+      const isMuted = row.kind === 'muted';
+      doc.setFont('helvetica', isBalance ? 'bold' : 'normal');
+      doc.setFontSize(isBalance ? 7.9 : 7.2);
+      if (isPaid) doc.setTextColor(4, 120, 87);
+      else if (isBalance) doc.setTextColor(190, 18, 60);
+      else if (isMuted) doc.setTextColor(180, 83, 9);
+      else doc.setTextColor(51, 65, 85);
+      doc.text(row.label, boxX + 2.5, sy + 4);
+      doc.setFont('helvetica', isBalance ? 'bold' : 'normal');
+      doc.text(row.value, rightEdge - 2.5, sy + 4, { align: 'right' });
+      doc.setDrawColor(241, 245, 249);
+      doc.setLineWidth(0.2);
+      doc.line(boxX, sy + h, rightEdge, sy + h);
+    }
+    sy += h;
   }
-  const leftTermsW = boxX - margin - 6;
+  // Status strip at the bottom of the summary card
+  doc.setFillColor(248, 250, 252);
+  doc.rect(boxX, sy, boxW, statusH, 'F');
+  doc.setDrawColor(226, 232, 240);
+  doc.setLineWidth(0.2);
+  doc.line(boxX, sy, rightEdge, sy);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(6.1);
+  const chipW = Math.min(26, doc.getTextWidth(statusLabel) + 5);
+  const chipX = rightEdge - chipW - 2.5;
+  const chipY = sy + 1.1;
+  const chipH = 3.2;
+  if (statusLabel === 'CANCELLED') doc.setDrawColor(190, 18, 60);
+  else if (statusLabel === 'PAID') doc.setDrawColor(4, 120, 87);
+  else if (statusLabel === 'PARTIALLY PAID') doc.setDrawColor(166, 124, 46);
+  else doc.setDrawColor(148, 163, 184);
+  doc.roundedRect(chipX, chipY, chipW, chipH, 0.8, 0.8);
+  if (statusLabel === 'CANCELLED') doc.setTextColor(190, 18, 60);
+  else if (statusLabel === 'PAID') doc.setTextColor(4, 120, 87);
+  else if (statusLabel === 'PARTIALLY PAID') doc.setTextColor(140, 107, 47);
+  else doc.setTextColor(100, 116, 139);
+  doc.text(statusLabel, chipX + chipW / 2, chipY + 2.25, { align: 'center' });
+  sy += statusH;
+  // Outer card border
+  doc.setDrawColor(226, 232, 240);
+  doc.setLineWidth(0.2);
+  doc.rect(boxX, cardTop, boxW, summaryH);
+  doc.setFont('helvetica', 'normal');
+
+  // Declaration (left) + Authorised Signatory (right), aligned like the preview
+  const contentBottom = Math.max(cardTop + bankCardH, qrBottom, sy);
+  const termsY = contentBottom + 5.5;
+  const leftTermsW = rightEdge - margin - 62;
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7);
   doc.setTextColor(12, 59, 78);
-  doc.text('DECLARATION & TERMS (E. & O.E.)', margin, termsY);
+  doc.text('DECLARATION & LEGAL TERMS (E. & O.E.):', margin, termsY);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(6.6);
   doc.setTextColor(71, 85, 105);
+  const sigY = termsY + 12;
   const termsLines = doc.splitTextToSize(
-    `${nilIfBlank(settings.termsAndConditions)}  • Reverse Charge: ${
+    `${nilIfBlank(settings.termsAndConditions)}  • Tax Payable on Reverse Charge: ${
       invoice.reverseCharge ? 'Yes' : 'No (Forward Charge)'
     }. • BIS Hallmark purity applies where marked with HUID. • E. & O.E.`,
     leftTermsW
   ) as string[];
-  const maxTermLines = Math.max(2, Math.floor((272 - (termsY + 4)) / 3));
+  const maxTermLines = Math.min(
+    termsLines.length,
+    Math.max(2, Math.floor((sigY + 12 - (termsY + 4)) / 2.8))
+  );
   doc.text(termsLines.slice(0, maxTermLines), margin, termsY + 4);
 
-  // Authorised Signatory (signature name in Bastliga One)
-  const sigY = Math.min(263, Math.max(y, termsY + 28) + 11);
   const sigCenterX = rightEdge - 28;
   doc.setFont('BastligaOne', 'normal');
   doc.setFontSize(18);
@@ -809,7 +1104,7 @@ export function buildPdfBuffer(
   // Footer
   doc.setFontSize(7);
   doc.setTextColor(148, 163, 184);
-  doc.text('This is a computer-generated GST Tax Invoice PDF.', pageW / 2, 286, {
+  doc.text('This is a computer-generated GST Tax Invoice.', pageW / 2, 286, {
     align: 'center',
   });
 
@@ -895,9 +1190,23 @@ export default async function handler(req: ReqLike, res: ResLike) {
     const proto = (Array.isArray(rawProto) ? rawProto[0] : rawProto) || 'https';
     const host = (Array.isArray(rawHost) ? rawHost[0] : rawHost) || 'atps-kappa.vercel.app';
     const origin = `${proto}://${host}`;
-    const hallmarkDataUrl = await loadHallmarkLogoDataUrl(origin);
+    const settings = state.settings ?? {};
+    const [hallmarkDataUrl, deityDataUrl] = await Promise.all([
+      loadHallmarkLogoDataUrl(origin),
+      loadPublicJpegDataUrl(origin, 'deity-logo-pdf.jpg'),
+    ]);
+    const portalBase = settings.publicPortalUrl?.trim()
+      ? settings.publicPortalUrl.trim().replace(/\/+$/, '')
+      : origin;
+    const digitalQrUrl = `${portalBase}/bill/${encodeURIComponent(token)}.pdf`;
 
-    const pdfBuffer = buildPdfBuffer(invoice, state.settings ?? {}, hallmarkDataUrl);
+    const pdfBuffer = buildPdfBuffer(
+      invoice,
+      settings,
+      hallmarkDataUrl,
+      deityDataUrl,
+      digitalQrUrl
+    );
     const safeName = `APTS-${invoice.invoiceNumber.replace(/[^A-Za-z0-9_-]/g, '-')}.pdf`;
 
     res.setHeader('Content-Type', 'application/pdf');
